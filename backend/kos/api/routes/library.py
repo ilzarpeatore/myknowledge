@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
@@ -56,6 +56,7 @@ class SourceOut(BaseModel):
     sections: list[str] = []
     disciplines: list[dict[str, str]] = []  # branches: Nutrición, Biomecánica...
     authors: list[dict[str, str | None]] = []  # people of the Autores library, in order
+    concepts: int | None = None  # concepts its claims are about (in lists only)
     # Why processing failed (from the last failed job), for failed sources only.
     error: str | None = None
     created_at: datetime
@@ -263,6 +264,7 @@ async def list_sources(
     section: Annotated[str | None, Query(max_length=40)] = None,
     discipline: uuid.UUID | None = None,
     author: uuid.UUID | None = None,
+    sort: Literal["recent", "old", "title", "author"] = "recent",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
@@ -297,13 +299,50 @@ async def list_sources(
         select(Source)
         .where(*where)
         .options(selectinload(Source.versions))
-        .order_by(Source.created_at.desc())
+        .order_by(*_order(sort))
         .limit(limit)
         .offset(offset)
     )
     rows = list(rows)
     errors = await _errors(db, rows)
-    return SourceListOut(items=[_out(r, errors.get(r.id)) for r in rows], total=total or 0)
+    counts = await _concept_counts(db, [r.id for r in rows])
+    out = []
+    for r in rows:
+        o = _out(r, errors.get(r.id))
+        o.concepts = counts.get(r.id, 0)
+        out.append(o)
+    return SourceListOut(items=out, total=total or 0)
+
+
+def _order(sort: str):
+    if sort == "old":
+        return [Source.created_at]
+    if sort == "title":
+        return [func.lower(Source.title), Source.created_at.desc()]
+    if sort == "author":  # sources without authors last
+        return [
+            Source.authors_text.is_(None),
+            func.lower(Source.authors_text),
+            Source.created_at.desc(),
+        ]
+    return [Source.created_at.desc()]
+
+
+async def _concept_counts(db, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """How many concepts the claims citing each source are about."""
+    if not ids:
+        return {}
+    from kos.models import ClaimEntity, Evidence, SourceSegment
+
+    rows = await db.execute(
+        select(SourceVersion.source_id, func.count(func.distinct(ClaimEntity.entity_id)))
+        .join(SourceSegment, SourceSegment.source_version_id == SourceVersion.id)
+        .join(Evidence, Evidence.segment_id == SourceSegment.id)
+        .join(ClaimEntity, ClaimEntity.claim_id == Evidence.claim_id)
+        .where(SourceVersion.source_id.in_(ids))
+        .group_by(SourceVersion.source_id)
+    )
+    return dict(rows.all())
 
 
 @router.get("/{source_id}", response_model=SourceOut)

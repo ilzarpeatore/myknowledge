@@ -179,3 +179,21 @@ async def test_backups_leave_out_uploads_and_uploading_again_restores_them(
     assert await db.scalar(select(AuditLog).where(AuditLog.action == "source.original_restored"))
     once_more = (await upload(auth_client, "a.pdf", PDF)).json()
     assert once_more["duplicate"] is True and once_more["restored"] is False
+
+
+async def test_list_sorts_and_counts_concepts(auth_client, db):
+    for name, authors in (
+        ("PRUEBA b.md", '[{"name": "Zeta"}]'),
+        ("PRUEBA a.md", '[{"name": "Alfa"}]'),
+    ):
+        r = await auth_client.post(
+            "/api/sources",
+            files={"file": (name, f"# {name}\n\nTexto {name}".encode())},
+            data={"authors": authors},
+        )
+        assert r.status_code == 200
+    titles = lambda r: [s["title"] for s in r.json()["items"]]  # noqa: E731
+    assert titles(await auth_client.get("/api/sources?sort=title")) == ["PRUEBA a", "PRUEBA b"]
+    assert titles(await auth_client.get("/api/sources?sort=author")) == ["PRUEBA a", "PRUEBA b"]
+    assert titles(await auth_client.get("/api/sources?sort=old")) == ["PRUEBA b", "PRUEBA a"]
+    assert (await auth_client.get("/api/sources")).json()["items"][0]["concepts"] == 0

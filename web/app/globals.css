@@ -84,3 +84,13 @@ mark { background: #fde68a; color: inherit; padding: 0 2px; border-radius: 2px; 
 .toc { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.9rem; margin: 4px 0 12px; }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 0.9rem; margin: 0 0 8px; }
 h2[id] { scroll-margin-top: 12px; }
+.add-box { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
+.add-box > summary { cursor: pointer; }
+.add-box[open] > summary { margin-bottom: 10px; }
+.row-menu { position: relative; display: inline-block; }
+.row-menu > summary { list-style: none; cursor: pointer; padding: 2px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.row-menu > summary::-webkit-details-marker { display: none; }
+.row-menu-items { position: absolute; right: 0; z-index: 25; margin-top: 4px; min-width: 200px; display: flex; flex-direction: column;
+  padding: 6px 0; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+.row-menu-items a, .row-menu-items button { text-align: left; padding: 6px 14px; border: 0; border-radius: 0; background: none; color: var(--fg); text-decoration: none; white-space: nowrap; }
+.row-menu-items a:hover, .row-menu-items button:hover { background: var(--border); }
