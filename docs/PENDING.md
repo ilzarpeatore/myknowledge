@@ -199,7 +199,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 
 ## Elegido por el usuario (2026-11-28)
 Para hacer:
-- [x] 2026-11-28 Importar bibliografía .bib / RIS (Zotero, Mendeley, EndNote) en Estudios: crea los estudios (sin duplicar por DOI o título+año) y enlaza las referencias de tu biblioteca que citan esa obra. Falta: traer los PDF adjuntos de Zotero (hay que subirlos aparte) y crear los autores como personas enlazables.
+- [ ] Zotero / archivos .bib y RIS: importar la bibliografía con PDFs, autores, DOI y año (estudios, referencias y autores enlazados).
 - [ ] PubMed, Semantic Scholar y Unpaywall: buscar estudios desde la app, traer su ficha, descargar el PDF de acceso abierto y completar el DOI de las referencias.
 - [ ] Importar subrayados de Kindle / Readwise, y en la página de cada documento una sección con lo subrayado en él.
 - [ ] Ver Word, PowerPoint y EPUB dentro de la app; en las diapositivas, la cita muestra la diapositiva con su texto.

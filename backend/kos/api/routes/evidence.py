@@ -3,7 +3,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
@@ -224,66 +224,4 @@ async def publication_impact(pub_id: uuid.UUID, db: DbDep, _: UserDep):
     return {
         "cited_in": [{"id": str(i), "title": t, "mentions": n} for i, t, n in cited],
         "checks": checks,
-    }
-
-
-@router.post("/publications/import")
-async def import_bibliography(file: UploadFile, db: DbDep, _: UserDep):
-    """Studies from a bibliography export (.bib or .ris, e.g. from Zotero). An entry
-    whose DOI, or title and year, is already a study is skipped; references in your
-    library that point to the same work are linked to the new study."""
-    from kos.evidence import bibfile
-    from kos.models import Reference
-
-    data = await file.read(10 * 1024 * 1024 + 1)
-    if len(data) > 10 * 1024 * 1024:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "máximo 10 MB")
-    text = data.decode("utf-8", errors="replace")
-    entries = bibfile.parse(file.filename or "", text)
-    if not entries:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "no se encontró ninguna entrada (¿es un .bib o .ris?)"
-        )
-    created, existing, linked, errors = 0, 0, 0, []
-    for e in entries:
-        try:
-            if e.get("doi") and await ev.by_doi(db, e["doi"]):
-                existing += 1
-                continue
-            same = await db.scalar(
-                select(Publication.id).where(
-                    Publication.title.ilike(e["title"]), Publication.year == e.get("year")
-                )
-            )
-            if same:
-                existing += 1
-                continue
-            pub = await ev.create(db, e, metadata_source="import")
-            created += 1
-            # the same work cited in your library: by DOI, or by first author and year
-            conds = []
-            if pub.doi:
-                conds.append(Reference.doi == pub.doi)
-            if pub.year and pub.authors_text:
-                first = pub.authors_text.split(";")[0].split(",")[0].strip().split()[-1]
-                conds.append(
-                    (Reference.year == pub.year) & Reference.first_author.ilike(f"%{first}%")
-                )
-            if not conds:
-                await db.commit()
-                continue
-            refs = select(Reference).where(Reference.publication_id.is_(None), or_(*conds))
-            for r in (await db.scalars(refs)).all():
-                r.publication_id = pub.id
-                linked += 1
-            await db.commit()
-        except (ev.EvidenceError, ValueError) as exc:
-            await db.rollback()
-            errors.append(f"{e['title'][:80]}: {exc}"[:200])
-    return {
-        "entries": len(entries),
-        "created": created,
-        "existing": existing,
-        "linked_references": linked,
-        "errors": errors[:20],
     }

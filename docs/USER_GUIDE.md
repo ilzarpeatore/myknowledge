@@ -131,8 +131,6 @@ Los libros y documentos largos se leen y resumen **por capítulos**, sin tener q
 ## 6. Estudios científicos
 En **Estudios** añade un artículo por DOI (se consultan sus datos en Crossref) o a mano. Rellena su ficha metodológica (tipo, diseño, población, muestra, resultados, limitaciones) y **evalúa tú su calidad**: empieza como «no evaluada» y el sistema nunca la deduce.
 
-- **Importar bibliografía** (Estudios): sube un .bib o .ris exportado de Zotero, Mendeley o EndNote. Cada entrada se convierte en un estudio (título, autores, año, DOI, revista, resumen); las que ya existían se saltan, y las referencias de tu biblioteca que citan esa obra quedan enlazadas. Los PDF se suben aparte y se vinculan con «Vincular a estudio».
-
 ## 7. Aprendizaje y estudio
 - **Aprendizaje:** formaciones, cursos, módulos y lecciones, con su progreso, tiempo y apuntes; asocia a cada lección sus materiales. Cada curso muestra sus conceptos.
 - **Crear el curso desde sus materiales:** añade los documentos del curso (las diapositivas en PDF) y pulsa «Crear la estructura desde los materiales». Con **diapositivas** (poco texto por página): un módulo por documento y una lección por bloque; los apartados van como secciones de la lectura, y solo se parte en apartados un bloque de más de 25 diapositivas. Con **un libro** como único material: sus capítulos son los módulos, y los capítulos de más de 10 páginas se parten en lecciones por apartados. Lo que haya antes del primer capítulo, si tiene contenido, es una lección de «Introducción». Portada, índice y bibliografía no son lecciones. Se puede rehacer (sustituye módulos, lecciones y su progreso, y lo pide confirmar) o ajustar a mano.

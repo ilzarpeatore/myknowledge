@@ -87,23 +87,6 @@ export default function StudiesPage() {
           <p><button disabled={busy}>Añadir</button></p>
         </form>
       </div>
-      <form className="card row" style={{ justifyContent: "flex-start", gap: 8, marginTop: 10 }} onSubmit={(e) => {
-        e.preventDefault();
-        const input = (e.currentTarget.elements.namedItem("bib") as HTMLInputElement);
-        const f = input.files?.[0];
-        if (!f) return;
-        run(async () => {
-          const form = new FormData(); form.append("file", f);
-          const r = await api<{ entries: number; created: number; existing: number; linked_references: number; errors: string[] }>("/api/publications/import", { method: "POST", body: form });
-          setMsg({ ok: r.errors.length === 0, text: `Bibliografía: ${r.created} estudio(s) nuevo(s) de ${r.entries}; ${r.existing} ya estaban; ${r.linked_references} referencia(s) de tu biblioteca enlazadas.${r.errors.length ? ` Errores: ${r.errors.join(" · ")}` : ""}` });
-          input.value = "";
-        });
-      }}>
-        <strong>Importar bibliografía</strong>
-        <input name="bib" type="file" accept=".bib,.ris,.txt" style={{ maxWidth: 320 }} />
-        <button disabled={busy}>Importar</button>
-        <span className="muted" style={{ fontSize: "0.85rem" }}>Exporta desde Zotero (o Mendeley, EndNote) en BibTeX o RIS. Los PDF se suben aparte en la Biblioteca y se vinculan con «Vincular a estudio».</span>
-      </form>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text} {msg.id && <Link href={`/studies/${msg.id}`}>Completar la ficha</Link>}</p>}
 
       <div className="row" style={{ marginTop: 20 }}>
