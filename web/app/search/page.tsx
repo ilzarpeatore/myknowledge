@@ -3,8 +3,12 @@
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { SeeAlso } from "@/components/SeeAlso";
+import { AuthorPicker } from "@/components/AuthorPicker";
+import { ClaimFromFragment } from "@/components/ClaimFromFragment";
+import type { Author } from "@/lib/authors";
+import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { pickEvidence, sourceHref, where } from "@/lib/knowledge";
+import { sourceHref, where } from "@/lib/knowledge";
 import { loadSections, type Section } from "@/lib/sections";
 import { loadDisciplines, ordered, type Discipline } from "@/lib/disciplines";
 import { useMe } from "@/lib/useMe";
@@ -15,6 +19,8 @@ type Hit = {
   match: "keyword" | "semantic" | "both";
 };
 type Mode = "hybrid" | "keyword" | "semantic";
+type Mark = { id: string; page: number; text: string | null; comment: string | null; source_id: string; version_id: string; source_title: string };
+const KINDS: [string, string][] = [["", "Todos los tipos"], ["document", "Documentos"], ["video", "Vídeos"], ["audio", "Audios"], ["note", "Apuntes"]];
 const MATCH: Record<Hit["match"], string> = {
   keyword: "por palabras", semantic: "por significado", both: "palabras y significado",
 };
@@ -45,7 +51,11 @@ export default function SearchPage() {
   const [branch, setBranch] = useState("");
   const [branches, setBranches] = useState<Discipline[]>([]);
   useEffect(() => { loadDisciplines().then(setBranches).catch(() => {}); }, []);
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);  // result making a claim
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [author, setAuthor] = useState<Author | null>(null);
+  const [kind, setKind] = useState("");
+  const [marks, setMarks] = useState<Mark[]>([]);
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +63,13 @@ export default function SearchPage() {
     e.preventDefault();
     if (!q.trim()) return;
     try {
-      setHits(await api<Hit[]>(`/api/search?${new URLSearchParams({ q: q.trim(), mode, ...(section ? { section } : {}), ...(branch ? { discipline: branch } : {}) })}`));
+      const params = { q: q.trim(), mode, ...(section ? { section } : {}), ...(branch ? { discipline: branch } : {}),
+        ...(author?.id ? { author: author.id } : {}), ...(kind ? { kind } : {}) };
+      const [h, m] = await Promise.all([
+        api<Hit[]>(`/api/search?${new URLSearchParams(params)}`),
+        api<{ items: Mark[] }>(`/api/annotations?${new URLSearchParams({ q: q.trim(), limit: "5" })}`).catch(() => ({ items: [] as Mark[] })),
+      ]);
+      setHits(h); setMarks(m.items); setOpen(null);
       setError(null);
     } catch (err) {
       setError(
@@ -78,6 +94,12 @@ export default function SearchPage() {
           <option value="">Todas las ramas</option>
           {ordered(branches).map(({ d, depth }) => <option key={d.id} value={d.id}>{"\u00a0\u00a0".repeat(depth)}{d.name}</option>)}
         </select>
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipo de fuente" style={{ maxWidth: 170 }}>
+          {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <div style={{ minWidth: 200, maxWidth: 260 }}>
+          <AuthorPicker single value={author ? [author] : []} onChange={(v) => setAuthor(v.find((a) => a.id) ?? null)} placeholder="De un autor…" />
+        </div>
         <select value={mode} onChange={(e) => setMode(e.target.value as Mode)} aria-label="Modo de búsqueda">
           <option value="hybrid">Combinada</option>
           <option value="keyword">Por palabras</option>
@@ -90,6 +112,19 @@ export default function SearchPage() {
         sinónimos y textos en otro idioma). Los resultados solo «por significado» son aproximados.
       </p>
       {error && <p className="error">{error}</p>}
+      {marks.length > 0 && (
+        <div className="card" style={{ marginTop: 10 }}>
+          <strong>En tus subrayados</strong> <Link href={`/highlights`} className="muted" style={{ fontSize: "0.85rem" }}>ver todos</Link>
+          <ul className="plain-list">
+            {marks.map((m) => (
+              <li key={`${m.version_id}:${m.id}`}>
+                <a href={`/read/${m.source_id}?${new URLSearchParams({ v: m.version_id, page: String(m.page), ...(m.text ? { q: m.text.slice(0, 400) } : {}) })}`}>{m.source_title} · p. {m.page}</a>
+                {m.text && <span> «{m.text}»</span>}{m.comment && <span className="muted"> — {m.comment}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {hits && hits.length === 0 && <p className="muted">Sin resultados.</p>}
       {hits?.map((h) => (
         <div className="card" key={h.segment_id} style={{ marginTop: 10 }}>
@@ -101,10 +136,9 @@ export default function SearchPage() {
             </span>
           </div>
           <Snippet text={h.snippet} />
-          <button style={{ marginTop: 6 }} onClick={() => {
-            pickEvidence({ segment_id: h.segment_id, source_title: h.source_title, page: h.page });
-            setPickedId(h.segment_id);
-          }}>{pickedId === h.segment_id ? "Seleccionado ✓ (ve a un concepto)" : "Usar como evidencia"}</button>
+          {done[h.segment_id] ? <p className="ok" style={{ margin: "6px 0 0" }}>{done[h.segment_id]}</p>
+            : <button style={{ marginTop: 6 }} onClick={() => setOpen(open === h.segment_id ? null : h.segment_id)}>{open === h.segment_id ? "Cerrar" : "+ Crear afirmación con este fragmento"}</button>}
+          {open === h.segment_id && <ClaimFromFragment segmentId={h.segment_id} onDone={(msg) => { setDone({ ...done, [h.segment_id]: msg }); setOpen(null); }} />}
           <SeeAlso segmentId={h.segment_id} />
         </div>
       ))}

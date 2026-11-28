@@ -182,13 +182,29 @@ async def card_history(card_id: uuid.UUID, db: DbDep, _: UserDep):
 
 @router.get("/study/due")
 async def due(
-    db: DbDep, _: UserDep, limit: int = Query(20, ge=1, le=200), entity_id: uuid.UUID | None = None
+    db: DbDep,
+    _: UserDep,
+    limit: int = Query(20, ge=1, le=200),
+    entity_id: uuid.UUID | None = None,
+    discipline_id: uuid.UUID | None = None,
 ):
+    """Cards due now, optionally of one concept or of the concepts in a branch (and its
+    sub-areas)."""
     stmt = select(Flashcard).where(
         Flashcard.status == "active", Flashcard.due_at <= datetime.now(UTC)
     )
     if entity_id:
         stmt = stmt.where(Flashcard.entity_id == entity_id)
+    if discipline_id:
+        from kos.library.disciplines import with_descendants
+        from kos.models import EntityDiscipline
+
+        ids = await with_descendants(db, [discipline_id])
+        stmt = stmt.where(
+            Flashcard.entity_id.in_(
+                select(EntityDiscipline.entity_id).where(EntityDiscipline.discipline_id.in_(ids))
+            )
+        )
     rows = (await db.scalars(stmt.order_by(Flashcard.due_at).limit(limit))).all()
     return [await _card_out(db, c, with_preview=True) for c in rows]
 
@@ -201,7 +217,44 @@ async def summary(db: DbDep, _: UserDep):
     async def n(stmt):
         return await db.scalar(stmt)
 
+    # the next 7 days (day 0 = rest of today) and the streak of days with reviews
+    due_dates = (
+        await db.scalars(
+            select(Flashcard.due_at).where(
+                Flashcard.status == "active", Flashcard.due_at <= start + timedelta(days=7)
+            )
+        )
+    ).all()
+    forecast = [0] * 7
+    for d in due_dates:
+        forecast[max(0, min(6, (d - start).days))] += 1
+    days = set(
+        (
+            await db.scalars(
+                select(func.date(FlashcardReview.reviewed_at)).where(
+                    FlashcardReview.reviewed_at >= start - timedelta(days=400)
+                )
+            )
+        ).all()
+    )
+    streak, day = 0, start.date()
+    if day not in days:  # today not done yet: the streak still counts until yesterday
+        day -= timedelta(days=1)
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    # cards first reviewed today (new ones), and your daily limit of new cards
+    first = (
+        select(FlashcardReview.card_id, func.min(FlashcardReview.reviewed_at).label("f"))
+        .group_by(FlashcardReview.card_id)
+        .subquery()
+    )
+    new_today = await n(select(func.count()).select_from(first).where(first.c.f >= start))
     return {
+        "forecast": forecast,
+        "streak": streak,
+        "new_today": new_today or 0,
+        "new_per_day": await _new_per_day(db),
         "due_now": await gaps.count_due(db, now),
         "due_tomorrow": await n(
             select(func.count())
@@ -400,3 +453,40 @@ async def self_grade(answer_id: uuid.UUID, body: SelfGradeIn, db: DbDep, _: User
 @router.get("/study/gaps")
 async def gap_report(db: DbDep, _: UserDep, course_id: uuid.UUID | None = None):
     return await gaps.report(db, course_id)
+
+
+NEW_PER_DAY_DEFAULT = 20
+
+
+async def _new_per_day(db) -> int:
+    """The daily limit of new cards: the last value saved (kept as a system event, so
+    it is the same on every device)."""
+    from kos.models import SystemEvent
+
+    ev = await db.scalar(
+        select(SystemEvent)
+        .where(SystemEvent.kind == "setting.study")
+        .order_by(SystemEvent.created_at.desc())
+        .limit(1)
+    )
+    try:
+        return (
+            int((ev.detail or {}).get("new_per_day", NEW_PER_DAY_DEFAULT))
+            if ev
+            else NEW_PER_DAY_DEFAULT
+        )
+    except (TypeError, ValueError):
+        return NEW_PER_DAY_DEFAULT
+
+
+class StudySettingsIn(BaseModel):
+    new_per_day: int = Field(ge=0, le=500)
+
+
+@router.put("/study/settings")
+async def set_study_settings(body: StudySettingsIn, db: DbDep, _: UserDep):
+    from kos.models import SystemEvent
+
+    db.add(SystemEvent(kind="setting.study", detail={"new_per_day": body.new_per_day}))
+    await db.commit()
+    return {"new_per_day": body.new_per_day}

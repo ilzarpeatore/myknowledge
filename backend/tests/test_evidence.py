@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (test data on one line)
 """Phase 4: studies, provenance of claims, quote audit, contradictions with context.
 
 Crossref is never called: a MockTransport serves a real response saved in
@@ -252,3 +253,85 @@ async def test_evidence_endpoints_require_session(client):
             url, **({"json": {"doi": DOI}} if method == "post" else {})
         )
         assert r.status_code == 401
+
+
+async def test_study_impact_who_cites_it_and_what_it_checks(auth_client, db):
+    import uuid as _uuid
+
+    from sqlalchemy import select as _select
+
+    from kos.knowledge import service as ks
+    from kos.models import ClaimCheck, Person, Reference, ReferenceMention, SourceSegment
+
+    from .test_knowledge import entity, run_jobs
+
+    pub = (
+        await auth_client.post("/api/publications", json={"title": "Estudio PRUEBA", "year": 2020})
+    ).json()
+    pid = _uuid.UUID(pub["id"])
+    assert (await auth_client.get(f"/api/publications/{pid}/impact")).json() == {
+        "cited_in": [],
+        "checks": [],
+    }
+    r = await auth_client.post(
+        "/api/sources",
+        files={
+            "file": (
+                "PRUEBA curso.md",
+                b"# A\n\nSegun Perez (2020) hay que llegar al fallo.\n\n# B\n\nEl estudio no lo respalda.",
+            )
+        },
+    )
+    sid = _uuid.UUID(r.json()["source"]["id"])
+    await run_jobs()
+    segs = (await db.scalars(_select(SourceSegment).order_by(SourceSegment.ordinal))).all()
+    ref = Reference(key="perez 2020 prueba", first_author="Perez", year=2020, publication_id=pid)
+    db.add(ref)
+    await db.flush()
+    db.add(
+        ReferenceMention(
+            reference_id=ref.id,
+            segment_id=segs[0].id,
+            source_id=sid,
+            kind="in_text",
+            raw="Perez (2020)",
+            char_start=0,
+            char_end=5,
+        )
+    )
+    teacher = Person(name="Profe PRUEBA", role="teacher")
+    db.add(teacher)
+    await db.commit()
+    e = _uuid.UUID((await entity(auth_client, "Fallo PRUEBA"))["id"])
+    c = await ks.add_claim(
+        db,
+        text_="Hay que llegar al fallo",
+        claim_type="recommendation",
+        entities=[(e, "subject")],
+        person_id=teacher.id,
+        evidence=[(segs[0].id, "hay que llegar al fallo")],
+    )
+    s = await ks.add_claim(
+        db,
+        text_="No lo respalda",
+        claim_type="reported_fact",
+        entities=[(e, "subject")],
+        publication_id=pid,
+        evidence=[(segs[1].id, "no lo respalda")],
+    )
+    db.add(
+        ClaimCheck(
+            claim_id=c.id,
+            study_claim_id=s.id,
+            verdict="contradicts",
+            explanation="x",
+            status="proposed",
+        )
+    )
+    await db.commit()
+    got = (await auth_client.get(f"/api/publications/{pid}/impact")).json()
+    assert got["cited_in"] == [{"id": str(sid), "title": "PRUEBA curso", "mentions": 1}]
+    assert (
+        got["checks"][0]["verdict"] == "contradicts"
+        and got["checks"][0]["person"]["name"] == "Profe PRUEBA"
+    )

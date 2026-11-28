@@ -24,6 +24,7 @@ type Source = {
   id: string; title: string; status: string; authors_text: string | null; publication_id: string | null;
   url: string | null; error: string | null; kind: string; sections: string[]; disciplines: { id: string; name: string }[];
   authors?: { id: string; name: string; role: string | null }[];
+  concepts?: number | null;
   created_at: string; versions: Version[];
 };
 type UploadResult = { name: string; ok: boolean; message: string };
@@ -56,12 +57,6 @@ function noText(v: Version | undefined) {
   return v?.extraction_info?.pages_without_text?.length ?? 0;
 }
 
-function size(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export default function LibraryPage() {
   const user = useMe();
   const [items, setItems] = useState<Source[]>([]);
@@ -86,6 +81,10 @@ export default function LibraryPage() {
   const [branch, setBranch] = useState<string>("");
   const [uploadAuthors, setUploadAuthors] = useState<Author[]>([]);
   const [author, setAuthor] = useState<Author | null>(null);  // list filter
+  const [sort, setSort] = useState("recent");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [addOpen, setAddOpen] = useState(false);
+  const firstLoad = useRef(true);
   const loadBranches = useCallback(() => loadDisciplines().then(setBranches).catch(() => {}), []);
   useEffect(() => { if (user) loadBranches(); }, [user, loadBranches]);
   const loadSecs = useCallback(() => loadSections().then(setSections).catch(() => {}), []);
@@ -110,13 +109,17 @@ export default function LibraryPage() {
     if (section) params.set("section", section);
     if (branch) params.set("discipline", branch);
     if (author?.id) params.set("author", author.id);
+    if (sort !== "recent") params.set("sort", sort);
     try {
       const r = await api<{ items: Source[]; total: number }>(`/api/sources?${params}`);
       setItems(r.items); setTotal(r.total); setError(null);
+      setSel((s) => new Set([...s].filter((id) => r.items.some((x) => x.id === id))));
+      // an empty library opens «Añadir contenido» the first time
+      if (firstLoad.current) { firstLoad.current = false; if (r.total === 0 && !q && !archived) setAddOpen(true); }
     } catch {
       setError("No se pudo cargar la biblioteca.");
     }
-  }, [q, archived, section, branch, author]);
+  }, [q, archived, section, branch, author, sort]);
 
   useEffect(() => { if (user) load(); }, [user, load]);
 
@@ -196,6 +199,26 @@ export default function LibraryPage() {
     load(); loadSecs();
   }
 
+  // several at once: archive, add to a section, add a branch
+  async function bulk(kind: "archive" | "section" | "branch" | "author", value?: string, who?: Author) {
+    const chosen = items.filter((x) => sel.has(x.id));
+    let ok = 0;
+    for (const s of chosen) {
+      try {
+        if (kind === "archive") await api(`/api/sources/${s.id}/archive`, { method: "POST" });
+        else if (kind === "section" && value && !s.sections.includes(value))
+          await api(`/api/sources/${s.id}/sections`, { method: "PUT", body: JSON.stringify({ sections: [...s.sections, value] }) });
+        else if (kind === "author" && who && !(s.authors ?? []).some((a) => a.id && a.id === who.id))
+          await api(`/api/sources/${s.id}/authors`, { method: "PUT", body: JSON.stringify({ authors: [...(s.authors ?? []).map((a) => ({ id: a.id })), who.id ? { id: who.id } : { name: who.name }] }) });
+        else if (kind === "branch" && value && !(s.disciplines ?? []).some((d) => d.id === value))
+          await api(`/api/sources/${s.id}/disciplines`, { method: "PUT", body: JSON.stringify({ discipline_ids: [...(s.disciplines ?? []).map((d) => d.id), value] }) });
+        ok++;
+      } catch { /* reported below */ }
+    }
+    setResults([{ name: `${ok} de ${chosen.length} fuente(s)`, ok: ok === chosen.length, message: kind === "archive" ? "archivadas" : "actualizadas" }]);
+    setSel(new Set()); load(); loadSecs();
+  }
+
   async function toggleArchive(s: Source) {
     await api(`/api/sources/${s.id}/${s.status === "archived" ? "restore" : "archive"}`, { method: "POST" });
     load();
@@ -219,6 +242,8 @@ export default function LibraryPage() {
       </div>
       {section && <p className="muted" style={{ marginTop: 0 }}>{sections.find((s) => s.key === section)?.description} Lo que subas aquí se guarda en esta sección.</p>}
 
+      <details className="add-box" open={addOpen} onToggle={(e) => setAddOpen((e.target as HTMLDetailsElement).open)}>
+        <summary><strong>+ Añadir contenido</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(archivos o vídeo de YouTube{section ? `, a ${secName(section)}` : ""})</span></summary>
       <div className="card" style={{ marginBottom: 10 }}>
         <p style={{ margin: "0 0 6px" }}><strong>Rama de lo que subas</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(opcional; puedes elegir varias y cambiarlas después)</span></p>
         <BranchPicker all={branches} value={uploadBranches} onChange={setUploadBranches} onCreated={loadBranches} />
@@ -238,19 +263,20 @@ export default function LibraryPage() {
           Formatos admitidos: PDF, Word (DOCX), PowerPoint (PPTX), EPUB, Markdown, TXT, subtítulos (SRT/VTT), audio y vídeo (se transcriben){maxMb ? ` (máx. ${maxMb} MB por archivo)` : ""}. El original se guarda sin modificar.
         </p>
         {busy && <p>Subiendo…</p>}
-        {results.length > 0 && (
-          <ul className="results" style={{ textAlign: "left" }}>
-            {results.map((r, i) => (
-              <li key={i} className={r.ok ? "ok" : "error"}>{r.name}: {r.message}</li>
-            ))}
-          </ul>
-        )}
       </div>
       <form className="row" style={{ gap: 6, marginTop: 10 }} onSubmit={addYoutube}>
         <input placeholder="Enlace de un vídeo de YouTube" value={yt} onChange={(e) => setYt(e.target.value)} style={{ maxWidth: 480 }} />
         <button disabled={busy || !yt.trim()}>Añadir vídeo de YouTube</button>
         <span className="muted" style={{ fontSize: "0.85rem" }}>Se guardan sus subtítulos (o se transcribe el audio si no tiene).</span>
       </form>
+      </details>
+      {results.length > 0 && (
+          <ul className="results" style={{ textAlign: "left" }}>
+            {results.map((r, i) => (
+              <li key={i} className={r.ok ? "ok" : "error"}>{r.name}: {r.message}</li>
+            ))}
+          </ul>
+        )}
 
       <div className="row" style={{ marginTop: 20 }}>
         <input placeholder="Buscar por título…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />
@@ -261,38 +287,64 @@ export default function LibraryPage() {
         <div style={{ minWidth: 220, maxWidth: 280 }}>
           <AuthorPicker single value={author ? [author] : []} onChange={(v) => setAuthor(v.find((a) => a.id) ?? null)} placeholder="Filtrar por autor…" />
         </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 200 }} aria-label="Orden">
+          <option value="recent">Más recientes</option>
+          <option value="old">Más antiguas</option>
+          <option value="title">Título (A-Z)</option>
+          <option value="author">Autor (A-Z)</option>
+        </select>
         <label className="muted" style={{ margin: 0 }}>
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} style={{ width: "auto" }} />{" "}
           Ver archivados (papelera)
         </label>
       </div>
       {error && <p className="error">{error}</p>}
+      {sel.size > 0 && (
+        <div className="card row bulk" style={{ justifyContent: "flex-start", gap: 8, marginTop: 10 }}>
+          <strong>{sel.size} seleccionada(s):</strong>
+          {!archived && <button onClick={() => { if (confirm(`¿Archivar ${sel.size} fuente(s)? Se pueden restaurar desde la papelera.`)) bulk("archive"); }}>Archivar</button>}
+          <select value="" onChange={(e) => e.target.value && bulk("section", e.target.value)} style={{ maxWidth: 200 }} aria-label="Añadir a sección">
+            <option value="">Añadir a sección…</option>
+            {sections.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}
+          </select>
+          <select value="" onChange={(e) => e.target.value && bulk("branch", e.target.value)} style={{ maxWidth: 220 }} aria-label="Añadir rama">
+            <option value="">Añadir rama…</option>
+            {ordered(branches).map(({ d, depth }) => <option key={d.id} value={d.id}>{"\u00a0\u00a0".repeat(depth)}{d.name}</option>)}
+          </select>
+          <div style={{ minWidth: 220 }}>
+            <AuthorPicker single value={[]} onChange={(v) => v[0] && bulk("author", undefined, v[0])} placeholder="Añadir autor…" />
+          </div>
+          <button className="link" onClick={() => setSel(new Set())}>Quitar selección</button>
+        </div>
+      )}
 
       <div className="card table-wrap" style={{ marginTop: 12 }}>
         {items.length === 0 ? (
           <p className="muted">{q || archived ? "No hay resultados." : "La biblioteca está vacía."}</p>
         ) : (
           <table>
-            <thead><tr><th>Título</th><th>Tipo</th><th>Tamaño</th><th>Páginas</th><th>Estado</th><th>Añadido</th><th></th></tr></thead>
+            <thead><tr>
+              <th><input type="checkbox" aria-label="Seleccionar todas" checked={sel.size > 0 && sel.size === items.length}
+                onChange={(e) => setSel(e.target.checked ? new Set(items.map((x) => x.id)) : new Set())} /></th>
+              <th>Título</th><th>Tipo</th><th>Estado</th><th>Conocimiento</th><th>Añadido</th><th></th>
+            </tr></thead>
             <tbody>
               {items.map((s) => {
                 const v = s.versions[0];
                 return (
                   <Fragment key={s.id}>
                   <tr>
+                    <td><input type="checkbox" aria-label={`Seleccionar ${s.title}`} checked={sel.has(s.id)}
+                      onChange={(e) => setSel((cur) => { const n = new Set(cur); if (e.target.checked) n.add(s.id); else n.delete(s.id); return n; })} /></td>
                     <td>
-                      {v || s.url ? (
-                        <a href={v ? sourceHref({ source_id: s.id, version_id: v.id, mime: v.mime, page: null }) : s.url!} target="_blank" rel="noopener">{s.title}</a>
-                      ) : s.title}
+                      <Link href={`/sources/${s.id}`}><strong>{s.title}</strong></Link>
                       {s.authors?.length ? (
                         <div className="muted">{s.authors.map((a, i) => <Fragment key={a.id}>{i > 0 && "; "}<Link href={`/people/${a.id}`} className="muted">{a.name}</Link></Fragment>)}</div>
                       ) : s.authors_text && <div className="muted">{s.authors_text}</div>}
-                      <div>{s.sections.map((k) => <span key={k} className="badge" style={{ marginRight: 4, fontSize: "0.75rem" }}>{secName(k)}</span>)}{(s.disciplines ?? []).map((d) => <span key={d.id} className="badge" style={{ marginRight: 4, fontSize: "0.75rem", borderStyle: "dashed" }} title="Rama">{d.name}</span>)} <Link href={`/sources/${s.id}`} style={{ fontSize: "0.8rem" }}>conexiones →</Link></div>
+                      <div>{s.sections.map((k) => <span key={k} className="badge" style={{ marginRight: 4, fontSize: "0.75rem" }}>{secName(k)}</span>)}{(s.disciplines ?? []).map((d) => <span key={d.id} className="badge" style={{ marginRight: 4, fontSize: "0.75rem", borderStyle: "dashed" }} title="Rama">{d.name}</span>)}</div>
                       {s.publication_id && <div><Link className="badge" href={`/studies/${s.publication_id}`}>estudio</Link></div>}
                     </td>
                     <td>{s.url?.startsWith("https://www.youtube.com/") ? "YouTube" : v ? TYPE[v.mime] ?? v.mime : "—"}</td>
-                    <td>{v ? size(v.size_bytes) : "—"}</td>
-                    <td>{v?.page_count ?? "—"}</td>
                     <td>
                       <span className="badge">{STATUS[s.status] ?? s.status}</span>
                       {details(v) && <div className="muted">{details(v)}</div>}
@@ -308,8 +360,15 @@ export default function LibraryPage() {
                         </div>
                       )}
                     </td>
+                    <td>
+                      {s.concepts ? <Link href={`/sources/${s.id}#trata`}>{s.concepts} concepto(s)</Link>
+                        : s.status === "ready" ? <button className="link" onClick={() => toggle(s.id, "extract")} title="Proponer conceptos y afirmaciones con IA">sin extraer · extraer</button>
+                        : <span className="muted">—</span>}
+                    </td>
                     <td>{new Date(s.created_at).toLocaleDateString("es-ES")}</td>
-                    <td className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
+                    <td><details className="row-menu"><summary aria-label={`Acciones de ${s.title}`}>⋯</summary><div className="row-menu-items" onClick={(e) => { const d = (e.currentTarget.parentElement as HTMLDetailsElement); d.open = false; }}>
+                      <Link href={`/sources/${s.id}`}>Abrir ficha</Link>
+                      {v && <a href={sourceHref({ source_id: s.id, version_id: v.id, mime: v.mime, page: null })} target="_blank" rel="noopener">Abrir original</a>}
                       {s.status !== "archived" && (
                         <button onClick={() => toggle(s.id, "edit")} title="Cambiar título, autores o sección (p. ej. pasarlo a Libros)">
                           Editar
@@ -330,7 +389,7 @@ export default function LibraryPage() {
                       )}
                       <button onClick={() => toggleArchive(s)}>{s.status === "archived" ? "Restaurar" : "Archivar"}</button>
                       {s.status === "archived" && <button className="danger" onClick={() => remove(s)} style={{ color: "var(--danger)" }}>Eliminar definitivamente</button>}
-                    </td>
+                    </div></details></td>
                   </tr>
                   {panel?.id === s.id && (
                     <tr><td colSpan={7}>

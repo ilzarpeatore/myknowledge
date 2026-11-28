@@ -446,7 +446,8 @@ async def undo(merge_id: uuid.UUID, db: DbDep, _: UserDep):
 
 
 class ClaimEntityIn(BaseModel):
-    id: uuid.UUID
+    id: uuid.UUID | None = None
+    name: str | None = Field(default=None, max_length=300)  # new or existing, by name
     role: Literal["subject", "object", "mentioned"] = "subject"
 
 
@@ -467,11 +468,20 @@ class ClaimIn(BaseModel):
 @router.post("/claims", status_code=status.HTTP_201_CREATED)
 async def create_claim(body: ClaimIn, db: DbDep, _: UserDep):
     try:
+        entities = []
+        for x in body.entities:  # a concept by id, or by name (found or created)
+            if x.id:
+                entities.append((x.id, x.role))
+            elif x.name and x.name.strip():
+                e = await ks.entity_with_alias(db, x.name.strip()) or await ks.create_entity(
+                    db, type_key="concept", name=x.name.strip(), origin="user"
+                )
+                entities.append((e.id, x.role))
         c = await ks.add_claim(
             db,
             text_=body.text,
             claim_type=body.claim_type,
-            entities=[(x.id, x.role) for x in body.entities],
+            entities=entities,
             evidence=[(x.segment_id, x.quote) for x in body.evidence],
             person_id=body.person_id,
             context=body.context,
@@ -565,19 +575,81 @@ class ReviewTaskOut(BaseModel):
     created_at: datetime
 
 
+@router.get("/review-tasks/count")
+async def count_open_tasks(db: DbDep, _: UserDep):
+    """How many items wait in Revisión (for the menu badge)."""
+    await _close_stale_contradictions(db)
+    n = await db.scalar(
+        select(func.count()).select_from(ReviewTask).where(ReviewTask.status == "open")
+    )
+    return {"open": n or 0}
+
+
 @router.get("/review-tasks", response_model=list[ReviewTaskOut])
 async def list_tasks(
     db: DbDep,
     _: UserDep,
     status_filter: Literal["open", "accepted", "rejected", "dismissed"] = "open",
 ):
+    if status_filter == "open":
+        await _close_stale_contradictions(db)
     rows = await db.scalars(
         select(ReviewTask)
         .where(ReviewTask.status == status_filter)
         .order_by(ReviewTask.created_at)
         .limit(500)
     )
-    return [ReviewTaskOut.model_validate(t, from_attributes=True) for t in rows]
+    out = [ReviewTaskOut.model_validate(t, from_attributes=True) for t in rows]
+    for o in out:  # what a proposed relationship says, to decide without opening it
+        if o.kind == "relationship" and (rid := o.payload.get("relationship_id")):
+            o.payload = {**o.payload, **(await _relationship_brief(db, rid))}
+    return out
+
+
+async def _relationship_brief(db, rid) -> dict[str, Any]:
+    try:
+        rel = await db.get(Relationship, uuid.UUID(str(rid)))
+    except ValueError:
+        return {}
+    if rel is None:
+        return {}
+    a, b = await db.get(Entity, rel.source_entity_id), await db.get(Entity, rel.target_entity_id)
+    rt = await db.get(RelationshipType, rel.type_key)
+    return {
+        "from": {"slug": a.slug, "name": a.canonical_name} if a else None,
+        "to": {"slug": b.slug, "name": b.canonical_name} if b else None,
+        "label": rt.label if rt else rel.type_key,
+        "description": rel.description,
+        "conditions": rel.conditions,
+    }
+
+
+async def _close_stale_contradictions(db) -> None:
+    """A contradiction goes with its claims (deleting a source can delete them): its
+    open review task is closed as dismissed instead of showing empty quotes."""
+    from datetime import UTC
+
+    from kos.models import Contradiction
+
+    open_ = (
+        await db.scalars(
+            select(ReviewTask).where(
+                ReviewTask.status == "open", ReviewTask.kind == "contradiction"
+            )
+        )
+    ).all()
+    changed = False
+    for t in open_:
+        cid = (t.payload or {}).get("contradiction_id")
+        try:
+            gone = cid is None or await db.get(Contradiction, uuid.UUID(str(cid))) is None
+        except ValueError:
+            gone = True
+        if gone:
+            t.status, t.resolved_at = "dismissed", datetime.now(UTC)
+            changed = True
+    if changed:
+        await db.commit()
 
 
 @router.post("/review-tasks/scan-duplicates")
@@ -710,9 +782,32 @@ async def get_claim(claim_id: uuid.UUID, db: DbDep, _: UserDep):
             .where(ClaimEntity.claim_id == claim_id)
         )
     ).all()
+    ev_rows = (
+        await db.execute(
+            select(Evidence, SourceSegment, SourceVersion, Source)
+            .join(SourceSegment, SourceSegment.id == Evidence.segment_id)
+            .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
+            .join(Source, Source.id == SourceVersion.source_id)
+            .where(Evidence.claim_id == claim_id)
+            .limit(3)
+        )
+    ).all()
     return {
         "id": str(c.id),
         "text": c.text,
         "claim_type": c.claim_type,
         "entities": [{"id": str(i), "slug": s, "name": n} for i, s, n in ents],
+        "provenance": await evidence_svc.provenance(db, c),
+        "evidence": [
+            {
+                "quote": ev.quote,
+                "segment_id": str(seg.id),
+                **location(seg, ev.quote_char_start),
+                "source_id": str(src.id),
+                "source_title": src.title,
+                "version_id": str(ver.id),
+                "mime": ver.mime,
+            }
+            for ev, seg, ver, src in ev_rows
+        ],
     }

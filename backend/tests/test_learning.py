@@ -58,7 +58,9 @@ async def test_course_structure_and_ordering(auth_client):
     assert (l1["position"], l2["position"]) == (0, 1)
     detail = (await auth_client.get(f"/api/courses/{c['id']}")).json()
     assert [x["title"] for x in detail["modules"][0]["lessons"]] == ["Lección 1.1", "Lección 1.2"]
+    nxt = detail["progress"].pop("next_lesson")
     assert detail["progress"] == {"lessons": 2, "completed": 0, "minutes": 0, "percent": 0}
+    assert nxt["title"] == "Lección 1.1"  # where to continue
 
 
 async def test_progress_is_recorded_and_aggregated(auth_client):
@@ -77,7 +79,9 @@ async def test_progress_is_recorded_and_aggregated(auth_client):
         and p1["time_spent_minutes"] == 60
         and p1["notes"] == "Repasar RIR"
     )
+    nxt = detail["progress"].pop("next_lesson")
     assert detail["progress"] == {"lessons": 2, "completed": 1, "minutes": 60, "percent": 50}
+    assert nxt["title"] == "Lección 1.2"  # the first one not completed
     programs = (await auth_client.get("/api/programs")).json()
     assert programs[0]["percent"] == 50 and programs[0]["courses"] == 1
     ov = (await auth_client.get("/api/learning/overview")).json()

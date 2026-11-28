@@ -129,3 +129,60 @@ async def get_query(query_id: uuid.UUID, db: DbDep, _: UserDep):
     if q is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "consulta no encontrada")
     return await _out(db, q)
+
+
+KIND_LABEL = {
+    "source": "De tus fuentes",
+    "synthesis": "Síntesis",
+    "inference": "Inferencia de la IA",
+    "external": "Conocimiento externo (no está en tu biblioteca)",
+}
+COVERAGE_LABEL = {
+    "sufficient": "Cobertura suficiente",
+    "partial": "Cobertura parcial",
+    "insufficient": "Información insuficiente",
+}
+
+
+def answer_markdown(q: QueryRecord) -> str:
+    """The answer as a note: each part with its kind and its literal citations."""
+    a = q.answer or {}
+    lines = [f"# {q.question.strip()[:200]}", ""]
+    if a.get("coverage"):
+        lines += [
+            f"*{COVERAGE_LABEL.get(a['coverage'], a['coverage'])}.* {a.get('coverage_note', '')}",
+            "",
+        ]
+    for p in a.get("parts", []):
+        lines += [f"**{KIND_LABEL.get(p.get('kind'), p.get('kind'))}:** {p.get('text', '')}", ""]
+        for c in p.get("citations", []):
+            where = f", p. {c['page']}" if c.get("page") else ""
+            lines.append(f"> «{c.get('quote', '')}» — {c.get('source_title', '')}{where}")
+        if p.get("citations"):
+            lines.append("")
+    if a.get("gaps"):
+        lines += ["**Lo que falta en tu biblioteca:**", *[f"- {g}" for g in a["gaps"]], ""]
+    lines += ["---", f"Respuesta de Preguntar del {q.created_at:%d/%m/%Y}, guardada en Apuntes."]
+    return "\n".join(lines) + "\n"
+
+
+@router.post("/{query_id}/save-note")
+async def save_note(query_id: uuid.UUID, db: DbDep, _: UserDep):
+    """Keep an answer in Apuntes (searchable like any document). Saving it again
+    returns the same note."""
+    from kos.library import blobstore
+    from kos.library import service as library
+    from kos.mcp_server.write_tools import _stage_bytes
+
+    q = await db.get(QueryRecord, query_id)
+    if q is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "pregunta no encontrada")
+    if not q.answer:
+        raise HTTPException(status.HTTP_409_CONFLICT, "la pregunta aún no tiene respuesta")
+    data = answer_markdown(q).encode()
+    store = blobstore.get_store()
+    staged = await _stage_bytes(store, data)
+    title = f"Pregunta: {q.question.strip()[:150]}"
+    r = await library.add_upload(db, store, staged, "respuesta.md", title, "apuntes")
+    await db.commit()
+    return {"source_id": str(r.source.id), "existing": r.duplicate}

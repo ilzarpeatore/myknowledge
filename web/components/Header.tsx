@@ -5,138 +5,108 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
-/** The pages that are always visible, and the rest grouped into menus so the bar
- *  never takes two lines. On a phone everything lives behind the ☰ button. */
-const MAIN = [
+type Item = { href: string; label: string };
+type Group = { label: string; items: Item[] };
+
+// The menu, grouped so it fits on one line: what you keep (Biblioteca), what is
+// learned from it (Conocimiento), studying it (Aprender), then direct entries.
+// On a phone the whole thing lives behind the ☰ button.
+const MENU: (Item | Group)[] = [
   { href: "/", label: "Inicio" },
-  { href: "/learning", label: "Aprendizaje" },
-  { href: "/study", label: "Estudiar" },
-  { href: "/library", label: "Biblioteca" },
+  { label: "Biblioteca", items: [
+    { href: "/library", label: "Fuentes" }, { href: "/highlights", label: "Subrayados" },
+    { href: "/studies", label: "Estudios" }, { href: "/references", label: "Referencias" },
+    { href: "/people", label: "Autores" }, { href: "/imports", label: "Importar" },
+  ] },
+  { label: "Conocimiento", items: [
+    { href: "/concepts", label: "Conceptos" }, { href: "/concepts/families", label: "Familias" },
+    { href: "/tree", label: "Árbol" }, { href: "/graph", label: "Grafo" }, { href: "/analysis", label: "Análisis" },
+  ] },
+  { label: "Aprender", items: [
+    { href: "/learning", label: "Cursos y lecciones" }, { href: "/study", label: "Estudiar (tarjetas)" },
+  ] },
   { href: "/search", label: "Buscar" },
   { href: "/ask", label: "Preguntar" },
-];
-const GROUPS: { label: string; links: { href: string; label: string }[] }[] = [
-  {
-    label: "Conocimiento",
-    links: [
-      { href: "/concepts", label: "Conceptos" },
-      { href: "/tree", label: "Árbol" },
-      { href: "/graph", label: "Grafo" },
-      { href: "/analysis", label: "Análisis" },
-      { href: "/review", label: "Revisión" },
-    ],
-  },
-  {
-    label: "Fuentes",
-    links: [
-      { href: "/studies", label: "Estudios" },
-      { href: "/references", label: "Referencias" },
-      { href: "/people", label: "Autores" },
-      { href: "/highlights", label: "Subrayados" },
-      { href: "/imports", label: "Importar" },
-    ],
-  },
-  {
-    label: "Ajustes",
-    links: [
-      { href: "/ai", label: "IA" },
-      { href: "/system", label: "Sistema" },
-    ],
-  },
+  { href: "/review", label: "Revisión" },
+  { label: "Ajustes", items: [{ href: "/ai", label: "IA y conexión con Claude" }, { href: "/system", label: "Sistema" }] },
 ];
 
-const ALL = [...MAIN, ...GROUPS.flatMap((g) => g.links)];
+const isActive = (path: string, href: string) =>
+  href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
 
-function isActive(path: string, href: string) {
-  return path === href || (href !== "/" && path.startsWith(href));
+/** How many items wait in Revisión, refreshed at most once a minute per tab. */
+function useReviewCount(user: string | null) {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const c = JSON.parse(sessionStorage.getItem("kos.reviewCount") ?? "null");
+      if (c && Date.now() - c.t < 60_000) { setN(c.n); return; }
+    } catch {}
+    api<{ open: number }>("/api/review-tasks/count").then((r) => {
+      setN(r.open);
+      try { sessionStorage.setItem("kos.reviewCount", JSON.stringify({ n: r.open, t: Date.now() })); } catch {}
+    }).catch(() => {});
+  }, [user]);
+  return n;
+}
+
+function Menu({ g, path, onPick }: { g: Group; path: string; onPick: () => void }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const active = g.items.some((i) => isActive(path, i.href));
+  useEffect(() => {  // close when clicking elsewhere
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) ref.current.open = false; };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
+  return (
+    <details ref={ref} className="menu">
+      <summary className={active ? "active" : ""}>{g.label} ▾</summary>
+      <div className="menu-items" onClick={() => { if (ref.current) ref.current.open = false; onPick(); }}>
+        {g.items.map((i) => (
+          <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "active" : ""}>{i.label}</Link>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 export function Header({ user }: { user: string | null }) {
   const router = useRouter();
   const path = usePathname();
-  // On a phone the whole bar lives behind ☰ (`menu`); a group opens on top of it, so
-  // opening one must not close the menu underneath.
-  const [menu, setMenu] = useState(false);
-  const [group, setGroup] = useState<string | null>(null);
-  const bar = useRef<HTMLElement>(null);
-
-  const closeAll = () => { setMenu(false); setGroup(null); };
-  // a click outside, or Escape, closes whatever is open
-  useEffect(() => {
-    if (!menu && !group) return;
-    const away = (e: MouseEvent) => {
-      if (bar.current && !bar.current.contains(e.target as Node)) closeAll();
-    };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") closeAll(); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
-  }, [menu, group]);
-  // changing page closes the menu
-  useEffect(() => { setMenu(false); setGroup(null); }, [path]);
-
+  const pending = useReviewCount(user);
+  // Small screens: the bar is the brand plus ☰; the nav opens underneath.
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [path]);
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     router.replace("/login");
   }
-
   return (
-    <header className="header" ref={bar}>
-      <div className="header-bar">
-        <strong className="header-brand">
-          <Link href="/">Knowledge OS</Link>
-        </strong>
-        <button
-          type="button"
-          className="header-toggle"
-          aria-expanded={menu}
-          aria-label="Menú"
-          onClick={() => { setMenu(!menu); setGroup(null); }}
-        >
-          ☰
-        </button>
-        <nav className={`header-nav${menu ? " open" : ""}`} aria-label="Secciones">
-          {MAIN.map((l) => (
-            <Link key={l.href} href={l.href} className={isActive(path, l.href) ? "active" : ""}>
-              {l.label}
-            </Link>
-          ))}
-          {GROUPS.map((g) => {
-            const here = g.links.some((l) => isActive(path, l.href));
-            return (
-              <span className="header-group" key={g.label}>
-                <button
-                  type="button"
-                  className={`header-group-button${here ? " active" : ""}`}
-                  aria-expanded={group === g.label}
-                  onClick={() => setGroup(group === g.label ? null : g.label)}
-                >
-                  {g.label} <span aria-hidden="true">▾</span>
-                </button>
-                <span className={`header-menu${group === g.label ? " open" : ""}`}>
-                  {g.links.map((l) => (
-                    <Link
-                      key={l.href}
-                      href={l.href}
-                      className={isActive(path, l.href) ? "active" : ""}
-                    >
-                      {l.label}
-                    </Link>
-                  ))}
-                </span>
-              </span>
-            );
-          })}
-        </nav>
-        {user && (
-          <span className="muted header-user">
-            <span className="header-username">{user}</span>{" "}
-            <button onClick={logout}>Salir</button>
-          </span>
-        )}
-      </div>
+    <header className="row header">
+      <strong className="header-brand"><Link href="/">Knowledge OS</Link></strong>
+      <button
+        type="button"
+        className="header-toggle"
+        aria-expanded={open}
+        aria-label="Menú"
+        onClick={() => setOpen(!open)}
+      >
+        ☰
+      </button>
+      <nav className={`row header-nav${open ? " open" : ""}`}>
+        {MENU.map((m) => "items" in m ? <Menu key={m.label} g={m} path={path} onPick={() => setOpen(false)} /> : (
+          <Link key={m.href} href={m.href} className={isActive(path, m.href) ? "active" : ""} onClick={() => setOpen(false)}>
+            {m.label}{m.href === "/review" && pending ? <span className="count">{pending}</span> : null}
+          </Link>
+        ))}
+      </nav>
+      {user && (
+        <span className="muted header-user">
+          <span className="header-username">{user} · </span>
+          <button className="link" onClick={logout}>Salir</button>
+        </span>
+      )}
     </header>
   );
 }
-
-export const HEADER_LINKS = ALL;

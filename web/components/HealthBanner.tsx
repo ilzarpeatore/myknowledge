@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { HEALTH_ADVICE } from "@/lib/health";
 
 type Check = { key: string; label: string; status: "ok" | "warn" | "fail"; detail: string };
 
-/** A one-line warning on the home page when something needs attention. */
+/** A warning on the home page when something needs attention, said plainly. */
 export function HealthBanner() {
   const [bad, setBad] = useState<Check[]>([]);
   useEffect(() => {
@@ -15,8 +16,12 @@ export function HealthBanner() {
   if (bad.length === 0) return null;
   const fail = bad.some((c) => c.status === "fail");
   return (
-    <p className="card" style={{ borderLeft: `4px solid ${fail ? "#c62828" : "#b26a00"}` }}>
-      {fail ? "Hay un problema" : "Hay algo que revisar"}: {bad.map((c) => `${c.label} (${c.detail})`).join(" · ")}. <Link href="/system">Ver Sistema</Link>
-    </p>
+    <div className="card" style={{ borderLeft: `4px solid ${fail ? "#c62828" : "#b26a00"}`, marginBottom: 12 }}>
+      <strong>{fail ? "Hay un problema" : "Hay algo que revisar"}</strong>
+      <ul style={{ margin: "6px 0" }}>
+        {bad.map((c) => <li key={c.key}>{HEALTH_ADVICE[c.key]?.problem ?? `${c.label}: ${c.detail}`}</li>)}
+      </ul>
+      <Link href="/system">Qué hacer →</Link>
+    </div>
   );
 }

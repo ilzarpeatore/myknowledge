@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import Select, distinct, func, select
+from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from kos.api.deps import DbDep, UserDep
@@ -189,6 +189,21 @@ async def _progress(db, course_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str
                 "minutes": int(minutes),
                 "percent": round(100 * done / total) if total else 0,
             }
+        # the lesson to continue with: the first not completed, in course order
+        rows = (
+            await db.execute(
+                select(CourseModule.course_id, Lesson.id, Lesson.title)
+                .join(Lesson, Lesson.module_id == CourseModule.id)
+                .outerjoin(LessonProgress, LessonProgress.lesson_id == Lesson.id)
+                .where(
+                    CourseModule.course_id.in_(course_ids),
+                    or_(LessonProgress.status.is_(None), LessonProgress.status != "completed"),
+                )
+                .order_by(CourseModule.course_id, CourseModule.position, Lesson.position)
+            )
+        ).all()
+        for cid, lid, title in rows:
+            out[cid].setdefault("next_lesson", {"id": str(lid), "title": title})
     return out
 
 

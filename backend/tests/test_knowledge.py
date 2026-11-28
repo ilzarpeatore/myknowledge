@@ -324,3 +324,80 @@ async def test_cited_sources_cannot_be_reprocessed(auth_client, segments):
 async def test_knowledge_endpoints_require_session(client):
     for path in ("/api/entities", "/api/review-tasks", "/api/knowledge/types"):
         assert (await client.get(path)).status_code == 401
+
+
+async def test_a_contradiction_whose_claim_went_leaves_revision(auth_client, db):
+    """Deleting a source can delete a claim, and its contradiction with it: the open
+    review task is closed instead of showing empty quotes."""
+    from kos.knowledge import compare
+    from kos.models import Claim
+
+    r = await auth_client.post("/api/sources", files={"file": ("PRUEBA c.md", TEXT.encode())})
+    assert r.status_code == 200
+    await run_jobs()
+    segs = (await db.scalars(select(SourceSegment).order_by(SourceSegment.ordinal))).all()
+    e = await entity(auth_client, "Fallo PRUEBA")
+    a = await ks.add_claim(
+        db,
+        text_="A",
+        claim_type="opinion",
+        entities=[(uuid.UUID(e["id"]), "subject")],
+        evidence=[(segs[0].id, segs[0].text.split()[0])],
+    )
+    b = await ks.add_claim(
+        db,
+        text_="B",
+        claim_type="opinion",
+        entities=[(uuid.UUID(e["id"]), "subject")],
+        evidence=[(segs[1].id, segs[1].text.split()[0])],
+    )
+    await compare.add_contradiction(db, a.id, b.id, analysis="opuestas", origin="ai")
+    await db.commit()
+    assert (await auth_client.get("/api/review-tasks/count")).json()["open"] >= 1
+    await db.delete(await db.get(Claim, a.id))
+    await db.commit()
+    assert (await auth_client.get("/api/review-tasks/count")).json()["open"] == 0
+    assert all(
+        t["kind"] != "contradiction" for t in (await auth_client.get("/api/review-tasks")).json()
+    )
+
+
+async def test_claim_with_a_concept_by_name_and_search_filters(auth_client, db):
+    r = await auth_client.post(
+        "/api/sources",
+        files={"file": ("PRUEBA s.md", TEXT.encode())},
+        data={"authors": '[{"name": "Autora PRUEBA"}]'},
+    )
+    sid = r.json()["source"]["id"]
+    pid = r.json()["source"]["authors"][0]["id"]
+    await run_jobs()
+    seg = (await db.scalars(select(SourceSegment).order_by(SourceSegment.ordinal))).first()
+    quote = seg.text.splitlines()[0][:20].strip()
+    r = await auth_client.post(
+        "/api/claims",
+        json={
+            "text": "Algo",
+            "claim_type": "opinion",
+            "entities": [{"name": "Concepto nuevo PRUEBA"}],
+            "evidence": [{"segment_id": str(seg.id), "quote": quote}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    again = await auth_client.post(
+        "/api/claims",
+        json={
+            "text": "Otra",
+            "claim_type": "opinion",
+            "entities": [{"name": "concepto nuevo prueba"}],
+            "evidence": [{"segment_id": str(seg.id), "quote": quote}],
+        },
+    )
+    assert again.status_code == 201
+    from kos.models import ClaimEntity
+
+    ents = (await db.scalars(select(ClaimEntity.entity_id))).all()
+    assert len(set(ents)) == 1  # the same concept both times
+    word = seg.text.split()[1]
+    assert (await auth_client.get(f"/api/search?q={word}&mode=keyword&author={pid}")).json()
+    assert (await auth_client.get(f"/api/search?q={word}&mode=keyword&kind=video")).json() == []
+    assert sid

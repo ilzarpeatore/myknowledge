@@ -213,12 +213,8 @@ export default function ConceptsPage() {
             <p style={{ margin: 0 }}>Poniendo los conceptos en sus ramas… quedan {cls.batches_left} lote(s) de 60 (cada uno, unos segundos; si el sistema está procesando un libro, espera su turno). La lista se actualiza sola.</p>
           ) : (
             <>
-              <p style={{ marginTop: 0 }}>
-                <strong>{cls.unassigned} concepto(s) sin rama.</strong> La IA puede ponerlos en una o dos ramas y corregir su tipo
-                (p. ej. un músculo marcado como «variable»). Quedan marcados como «puesta por la IA» para que los revises con ese filtro;
-                tus ramas no se tocan nunca.
-              </p>
-              <button className="primary" onClick={async () => {
+              <strong>{cls.unassigned} concepto(s) sin rama.</strong>{" "}
+              <button className="primary" style={{ marginLeft: 6 }} title="La IA los pone en una o dos ramas y corrige su tipo; quedan marcados como «puesta por la IA» para revisarlos con ese filtro. Tus ramas no se tocan." onClick={async () => {
                 try { await api("/api/concepts/classify", { method: "POST" }); setMsg({ ok: true, text: "Clasificando…" }); loadCls(); }
                 catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : "No se pudo lanzar." }); }
               }}>Poner en ramas con IA</button>{" "}
@@ -261,12 +257,13 @@ export default function ConceptsPage() {
             <option value="archived">Archivados</option>
           </select>
           <select value={f.sort} onChange={(e) => set({ sort: e.target.value })}>
-            <option value="importance">Más importantes primero</option>
+            <option value="importance" title="Arriba lo que tratan más fuentes y cursos, con más afirmaciones y relaciones">Más importantes primero</option>
             <option value="name">Alfabético</option>
             <option value="recent">Más recientes</option>
           </select>
         </div>
-        <div style={{ marginTop: 8 }}>
+        <details style={{ marginTop: 8 }} open={f.flags.length > 0}>
+          <summary className="muted" style={{ fontSize: "0.9rem" }}>Más filtros{f.flags.length ? ` (${f.flags.length} activo${f.flags.length > 1 ? "s" : ""})` : ""}</summary>
           {FLAGS.map(([k, label]) => (
             <label key={k} style={{ display: "inline-flex", gap: 4, margin: "0 12px 0 0", fontSize: "0.9rem" }}>
               <input type="checkbox" checked={f.flags.includes(k)}
@@ -274,10 +271,7 @@ export default function ConceptsPage() {
               {label}
             </label>
           ))}
-        </div>
-        <p className="muted" style={{ fontSize: "0.8rem", marginBottom: 0 }}>
-          «Más importantes» pone arriba lo que tratan más fuentes y cursos, con más afirmaciones y relaciones; abajo queda el detalle (cada músculo, cada variante).
-        </p>
+        </details>
       </div>
 
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}

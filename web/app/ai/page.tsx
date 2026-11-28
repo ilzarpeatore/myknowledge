@@ -17,13 +17,13 @@ type Run = {
 };
 type Overview = {
   credentials_configured: boolean; month: string; spent_usd: string; limit_usd: string;
-  models: Model[]; routes: Route[]; recent_runs: Run[];
+  models: Model[]; routes: Route[]; recent_runs: Run[]; by_task?: { task: string; calls: number; cost_usd: number }[];
 };
 
 const TASKS: Record<string, string> = {
   extract: "Extraer conceptos y afirmaciones", classify: "Clasificar", resolve: "Resolver duplicados",
   synthesize: "Redactar páginas", compare: "Comparar explicaciones", define: "Definir conceptos", query: "Responder consultas",
-  review: "Revisar calidad", check: "Comprobación de conexión", summarize: "Resumir capítulos", teach: "Lecciones y corrección", organize: "Familias de conceptos", dedupe: "Confirmar duplicados",
+  review: "Revisar calidad", study: "Tarjetas y cuestionarios", check: "Comprobación de conexión", summarize: "Resumir capítulos", teach: "Lecciones y corrección", organize: "Familias de conceptos", dedupe: "Confirmar duplicados",
 };
 const STATUS: Record<string, string> = {
   ok: "correcta", refused: "rechazada", invalid_output: "salida inválida", error: "error",
@@ -87,8 +87,20 @@ export default function AiPage() {
         <ContactEmail />
       </div>
 
-      <h2>Modelo por tarea</h2>
-      <div className="card table-wrap">
+      {(ov.by_task ?? []).length > 0 && (<>
+        <h2>Gasto de este mes por tarea</h2>
+        <div className="card table-wrap">
+          <table><tbody>
+            {ov.by_task!.map((b) => (
+              <tr key={b.task}><td>{TASKS[b.task] ?? b.task}</td><td>{b.calls} llamada(s)</td><td>{usd(b.cost_usd)}</td></tr>
+            ))}
+          </tbody></table>
+        </div>
+      </>)}
+
+      <details style={{ marginTop: 16 }}>
+      <summary><strong>Avanzado: modelo por tarea</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(qué modelo hace cada trabajo; casi nunca hace falta tocarlo)</span></summary>
+      <div className="card table-wrap" style={{ marginTop: 8 }}>
         <table>
           <thead><tr><th>Tarea</th><th>Modelo</th><th>Esfuerzo</th><th>Máx. tokens</th><th></th></tr></thead>
           <tbody>
@@ -117,6 +129,7 @@ export default function AiPage() {
           Precios de lista por millón de tokens (entrada / salida), actualizados a {ov.models[0]?.prices_as_of ?? "—"}.
         </p>
       </div>
+      </details>
 
       <h2>Últimas llamadas</h2>
       <div className="card table-wrap">

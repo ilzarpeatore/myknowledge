@@ -103,6 +103,21 @@ export default function PersonPage() {
         {d && d.sources.length > 0 && <p style={{ marginBottom: 0 }}><Link href={`/library?author=${d.id}`}>Ver en la Biblioteca →</Link></p>}
       </div>
 
+      {p.claims === 0 && <p className="muted">Aún no se le atribuye ninguna afirmación: su postura por concepto y cómo queda frente a los estudios aparecerán cuando extraigas el conocimiento de sus fuentes.</p>}
+      {p.claims > 0 && (<>
+      <h2>Su postura por concepto</h2>
+      {p.concepts.map((c) => (
+        <div className="card" key={c.id} style={{ marginBottom: 8 }}>
+          <Link href={`/concepts/${c.slug}`}><strong>{c.name}</strong></Link>
+          <ul style={{ margin: "4px 0" }}>
+            {c.claims.map((cl) => (
+              <li key={cl.id}>{cl.text} <Badge text={STUDY_STATUS[cl.study.status].label} color={STUDY_STATUS[cl.study.status].color} /></li>
+            ))}
+          </ul>
+        </div>
+      ))}
+
+
       <h2>Frente a los estudios</h2>
       <div className="card row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
         {Object.keys(p.summary).length === 0 ? <span className="muted">Sin afirmaciones.</span> :
@@ -121,20 +136,9 @@ export default function PersonPage() {
           ))}
       </div>
 
-      <h2>Su postura por concepto</h2>
-      {p.concepts.map((c) => (
-        <div className="card" key={c.id} style={{ marginBottom: 8 }}>
-          <Link href={`/concepts/${c.slug}`}><strong>{c.name}</strong></Link>
-          <ul style={{ margin: "4px 0" }}>
-            {c.claims.map((cl) => (
-              <li key={cl.id}>{cl.text} <Badge text={STUDY_STATUS[cl.study.status].label} color={STUDY_STATUS[cl.study.status].color} /></li>
-            ))}
-          </ul>
-        </div>
-      ))}
-
       <h2>Fuentes donde se le atribuyen afirmaciones</h2>
       <div className="card">{p.sources.map((s) => <div key={s.id}><Link href={`/sources/${s.id}`}>{s.title}</Link> <span className="muted">{s.claims} afirmaciones</span></div>)}</div>
+      </>)}
     </main>
   );
 }
