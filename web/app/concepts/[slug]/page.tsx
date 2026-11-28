@@ -11,6 +11,7 @@ import { Definition } from "@/components/Definition";
 import { SeeAlso } from "@/components/SeeAlso";
 import { ClaimStudyStatus, loadStudyStatus, StudySummary } from "@/components/StudyChecks";
 import { Header } from "@/components/Header";
+import { FragmentSearch } from "@/components/FragmentSearch";
 import { api, ApiError } from "@/lib/api";
 import {
   CLAIM_TYPES, clearPicked, pickedEvidence, sourceHref, where,
@@ -126,13 +127,26 @@ export default function ConceptPage() {
       <Header user={user} />
       <p className="muted"><Link href="/concepts">← Conceptos</Link></p>
       <h1 style={{ marginBottom: 4 }}>{d.canonical_name}</h1>
-      <p className="muted" style={{ marginTop: 0 }}>
-        {typeLabel}{d.origin === "ai" ? " · propuesto por IA" : d.origin === "mcp" ? " · propuesto vía MCP" : ""}{d.status !== "active" ? ` · ${d.status}` : ""}
-      </p>
+      <div className="facts">
+        <span>{typeLabel}{d.origin === "ai" ? " · propuesto por IA" : d.origin === "mcp" ? " · propuesto vía MCP" : ""}{d.status !== "active" ? ` · ${d.status}` : ""}</span>
+        <span>{d.claims.length} afirmación(es)</span>
+        <span>{new Set(d.claims.flatMap((c) => c.evidence.map((e) => e.source_id))).size} fuente(s)</span>
+        <span>{new Set(d.claims.filter((c) => c.provenance.kind === "study").map((c) => c.provenance.publication?.id)).size} estudio(s)</span>
+        <span>{d.relationships.length} relación(es)</span>
+        <Link href={`/graph?entity=${d.id}`}>Ver en el grafo</Link>
+        <Link href={`/concepts/${d.slug}/map`}>Mapa mental</Link>
+      </div>
+      {d.status !== "merged" && (
+        <nav className="toc" aria-label="En esta página">
+          <a href="#definicion">Definición</a><a href="#afirmaciones">Afirmaciones</a><a href="#consenso">Consenso</a>
+          <a href="#comparar">Comparar</a><a href="#relaciones">Relaciones</a><a href="#tarjetas">Tarjetas</a>
+          <a href="#aparece">Dónde aparece</a><a href="#mas">Nombres, ramas y fusión</a>
+        </nav>
+      )}
       {d.merged_into && (
         <p className="card">Este concepto se fusionó en <Link href={`/concepts/${d.merged_into.slug}`}>{d.merged_into.name}</Link>.</p>
       )}
-      {d.status === "merged" ? (d.short_definition && <p>{d.short_definition}</p>) : <Definition entityId={d.id} />}
+      <div id="definicion">{d.status === "merged" ? (d.short_definition && <p>{d.short_definition}</p>) : <Definition entityId={d.id} />}</div>
       {d.status === "proposed" && (
         <p className="card row" style={{ justifyContent: "flex-start", gap: 8 }}>
           <span>Concepto propuesto: revísalo antes de darlo por bueno.</span>
@@ -140,69 +154,9 @@ export default function ConceptPage() {
           <button onClick={() => act(() => api(`/api/entities/${d.id}`, { method: "PATCH", body: JSON.stringify({ status: "archived" }) }), "Concepto descartado (archivado).")}>Descartar</button>
         </p>
       )}
-      <p className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
-        <Link className="badge" href={`/graph?entity=${d.id}`}>Ver en el grafo</Link>
-        <Link className="badge" href={`/concepts/${d.slug}/map`}>Mapa mental</Link>
-      </p>
-      {allDisc.length > 0 && d.status !== "merged" && (
-        <details style={{ marginBottom: 8 }}>
-          <summary className="muted">Disciplinas: {allDisc.filter((x) => myDisc.includes(x.id)).map((x) => x.name).join(", ") || "ninguna"}</summary>
-          <div className="card row" style={{ justifyContent: "flex-start", gap: 4 }}>
-            {allDisc.map((x) => (
-              <label key={x.id} className="badge" style={{ margin: 0 }}>
-                <input type="checkbox" style={{ width: "auto" }} checked={myDisc.includes(x.id)} onChange={(e) => {
-                  const next = e.target.checked ? [...myDisc, x.id] : myDisc.filter((i) => i !== x.id);
-                  setMyDisc(next);
-                  act(() => api(`/api/entities/${d.id}/disciplines`, { method: "PUT", body: JSON.stringify({ discipline_ids: next }) }), "Disciplinas guardadas.");
-                }} /> {x.parent_id ? "" : "▸ "}{x.name}
-              </label>
-            ))}
-          </div>
-        </details>
-      )}
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
 
-      {courses.length > 0 && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <strong>Cursos donde aparece:</strong>{" "}
-          {courses.map((c, i) => (
-            <span key={c.course_id}>{i > 0 && " · "}
-              <Link href={`/learning/courses/${c.course_id}`}>{c.title}</Link>
-              {c.lessons.length > 0 && <span className="muted"> ({c.lessons.map((l) => l.title).join(", ")})</span>}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <h2>Nombres y alias</h2>
-      <div className="card">
-        {d.aliases.map((a) => (
-          <span key={a.id} className="badge" style={{ marginRight: 6 }}>
-            {a.alias}{a.language ? ` (${a.language})` : ""}
-            {a.kind !== "canonical" && d.status !== "merged" && (
-              <button style={{ border: 0, padding: "0 0 0 6px", background: "none" }} title="Quitar alias"
-                onClick={() => act(() => api(`/api/entities/${d.id}/aliases/${a.id}`, { method: "DELETE" }), "Alias eliminado.")}>×</button>
-            )}
-          </span>
-        ))}
-        {d.status !== "merged" && (
-          <form className="row" style={{ marginTop: 10, justifyContent: "flex-start" }} onSubmit={(e) => {
-            e.preventDefault();
-            act(() => api(`/api/entities/${d.id}/aliases`, { method: "POST", body: JSON.stringify({ alias }) }), "Alias añadido.").then(() => setAlias(""));
-          }}>
-            <input style={{ maxWidth: 280 }} value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="Sinónimo, traducción o abreviatura" required />
-            <button>Añadir</button>
-          </form>
-        )}
-      </div>
-
-      {d.status !== "merged" && (<><h2>Dónde aparece</h2><ConceptSources entityId={d.id} /></>)}
-
-      {d.status !== "merged" && d.claims.length > 0 && (<><h2>Consenso</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Las afirmaciones que dicen lo mismo, agrupadas: cuántas fuentes lo sostienen y con qué estudios.</p>
-        <Consensus entityId={d.id} /></>)}
-
-      <h2>Afirmaciones ({d.claims.length})</h2>
+      <h2 id="afirmaciones">Afirmaciones ({d.claims.length})</h2>
       {study && d.claims.length > 0 && <StudySummary entityId={d.id} summary={study.summary} onMsg={(ok, text) => setMsg({ ok, text })} />}
       {d.claims.length > 0 && (
         <div className="row" style={{ justifyContent: "flex-start", gap: 6, marginBottom: 8 }} role="group" aria-label="Filtrar por origen">
@@ -255,10 +209,10 @@ export default function ConceptPage() {
       ))}
 
       {d.status !== "merged" && (
-        <div className="card">
-          <strong>Añadir afirmación con evidencia</strong>
+        <details className="card" open={!!picked}>
+          <summary><strong>+ Añadir afirmación con evidencia</strong></summary>
           {!picked ? (
-            <p className="muted">Busca el fragmento en <Link href="/search">Buscar</Link> y pulsa «Usar como evidencia»; después vuelve aquí.</p>
+            <FragmentSearch initial={d.canonical_name} onPick={(p) => { setPicked(p); }} />
           ) : (
             <form onSubmit={(e) => {
               e.preventDefault();
@@ -283,17 +237,20 @@ export default function ConceptPage() {
               <p><button className="primary">Guardar afirmación</button></p>
             </form>
           )}
-        </div>
+        </details>
       )}
 
-      {d.status !== "merged" && (<>
-        {d.status !== "merged" && (<><h2>Tarjetas de estudio</h2><ConceptCards entityId={d.id} /></>)}
+      {d.status !== "merged" && d.claims.length > 0 && (<><h2 id="consenso">Consenso</h2>
+        <p className="muted" style={{ marginTop: 0 }}>Las afirmaciones que dicen lo mismo, agrupadas: cuántas fuentes lo sostienen y con qué estudios.</p>
+        <Consensus entityId={d.id} /></>)}
 
-      <h2>Comparar explicaciones</h2>
+      {d.status !== "merged" && (<>
+
+      <h2 id="comparar">Comparar explicaciones</h2>
         <Comparison entityId={d.id} onChange={load} />
       </>)}
 
-      <h2>Relaciones ({d.relationships.length})</h2>
+      <h2 id="relaciones">Relaciones ({d.relationships.length})</h2>
       <div className="card table-wrap">
         {d.relationships.length === 0 ? <p className="muted">Sin relaciones.</p> : (
           <table><tbody>
@@ -310,7 +267,7 @@ export default function ConceptPage() {
             ))}
           </tbody></table>
         )}
-        {d.status !== "merged" && (
+        {d.status !== "merged" && (<details style={{ marginTop: 12 }}><summary>+ Nueva relación</summary>
           <form style={{ marginTop: 12 }} onSubmit={(e) => {
             e.preventDefault();
             if (!rel.other) return;
@@ -335,9 +292,62 @@ export default function ConceptPage() {
             </p>
             <button disabled={!rel.other || (!picked && evidenceSegments.length === 0)}>Guardar relación</button>
           </form>
+        </details>)}
+      </div>
+
+      {d.status !== "merged" && (<><h2 id="tarjetas">Tarjetas de estudio</h2><ConceptCards entityId={d.id} /></>)}
+      {d.status !== "merged" && (<><h2 id="aparece">Dónde aparece</h2><ConceptSources entityId={d.id} /></>)}
+
+      {courses.length > 0 && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <strong>Cursos donde aparece:</strong>{" "}
+          {courses.map((c, i) => (
+            <span key={c.course_id}>{i > 0 && " · "}
+              <Link href={`/learning/courses/${c.course_id}`}>{c.title}</Link>
+              {c.lessons.length > 0 && <span className="muted"> ({c.lessons.map((l) => l.title).join(", ")})</span>}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <h2 id="mas">Nombres, ramas y fusión</h2>
+      <div className="card">
+        {d.aliases.map((a) => (
+          <span key={a.id} className="badge" style={{ marginRight: 6 }}>
+            {a.alias}{a.language ? ` (${a.language})` : ""}
+            {a.kind !== "canonical" && d.status !== "merged" && (
+              <button style={{ border: 0, padding: "0 0 0 6px", background: "none" }} title="Quitar alias"
+                onClick={() => act(() => api(`/api/entities/${d.id}/aliases/${a.id}`, { method: "DELETE" }), "Alias eliminado.")}>×</button>
+            )}
+          </span>
+        ))}
+        {d.status !== "merged" && (
+          <form className="row" style={{ marginTop: 10, justifyContent: "flex-start" }} onSubmit={(e) => {
+            e.preventDefault();
+            act(() => api(`/api/entities/${d.id}/aliases`, { method: "POST", body: JSON.stringify({ alias }) }), "Alias añadido.").then(() => setAlias(""));
+          }}>
+            <input style={{ maxWidth: 280 }} value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="Sinónimo, traducción o abreviatura" required />
+            <button>Añadir</button>
+          </form>
         )}
       </div>
 
+      {allDisc.length > 0 && d.status !== "merged" && (
+        <details style={{ marginBottom: 8 }}>
+          <summary className="muted">Disciplinas: {allDisc.filter((x) => myDisc.includes(x.id)).map((x) => x.name).join(", ") || "ninguna"}</summary>
+          <div className="card row" style={{ justifyContent: "flex-start", gap: 4 }}>
+            {allDisc.map((x) => (
+              <label key={x.id} className="badge" style={{ margin: 0 }}>
+                <input type="checkbox" style={{ width: "auto" }} checked={myDisc.includes(x.id)} onChange={(e) => {
+                  const next = e.target.checked ? [...myDisc, x.id] : myDisc.filter((i) => i !== x.id);
+                  setMyDisc(next);
+                  act(() => api(`/api/entities/${d.id}/disciplines`, { method: "PUT", body: JSON.stringify({ discipline_ids: next }) }), "Disciplinas guardadas.");
+                }} /> {x.parent_id ? "" : "▸ "}{x.name}
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
       {d.merged_from.length > 0 && (<>
         <h2>Fusiones</h2>
         <div className="card">
@@ -351,8 +361,7 @@ export default function ConceptPage() {
       </>)}
 
       {d.status !== "merged" && (<>
-        <h2>Fusionar</h2>
-        <div className="card">
+        <details className="card" style={{ marginTop: 12 }}><summary><strong>Fusionar con otro concepto</strong></summary>
           <p className="muted" style={{ marginTop: 0 }}>Si este concepto es el mismo que otro, fusiónalo: sus alias, afirmaciones y relaciones pasan al otro. Se puede deshacer.</p>
           <EntityPicker exclude={d.id} onPick={setMergeTarget} />
           <p><button disabled={!mergeTarget} onClick={async () => {
@@ -362,7 +371,7 @@ export default function ConceptPage() {
               router.push(`/concepts/${mergeTarget.id}`);
             } catch (err) { setMsg({ ok: false, text: err instanceof ApiError ? err.message : "Error." }); }
           }}>Fusionar en «{mergeTarget?.canonical_name ?? "…"}»</button></p>
-        </div>
+        </details>
       </>)}
     </main>
   );
