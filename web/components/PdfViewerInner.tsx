@@ -36,6 +36,7 @@ export type PdfViewerProps = {
   docKey: string;       // stable id (the version id): no reload when the URL changes
   page?: number | null; // 1-based page to open at
   quote?: string | null; // text to find and highlight (a citation)
+  jumpKey?: number;      // change it to go to page/quote again (same target twice)
   height?: string;
   onFailed?: () => void;
 };
@@ -44,14 +45,14 @@ function words(s: string) { return s.replace(/\s+/g, " ").trim().split(" "); }
 
 /** Goes to the cited page and highlights the quote. A long quote is retried with its
  *  first words (text extracted from a PDF can differ slightly from the page). */
-function JumpTo({ page, quote }: { page?: number | null; quote?: string | null }) {
+function JumpTo({ page, quote, jumpKey }: { page?: number | null; quote?: string | null; jumpKey?: number }) {
   const { isReady } = useDocument();
   const pages = usePage();
   const search = useSearch();
   const done = useRef<string | null>(null);
   const tries = useRef<string[]>([]);
   const target = page ? page - 1 : null;
-  const key = `${page ?? ""}|${quote ?? ""}`;
+  const key = `${page ?? ""}|${quote ?? ""}|${jumpKey ?? 0}`;
 
   useEffect(() => {
     if (!isReady || done.current === key) return;
@@ -151,6 +152,8 @@ function useAnnotationStore(url: string | null | undefined, saved: Saved | null 
     try {
       const r = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: body(anns), keepalive, credentials: "same-origin" });
       setState(r.ok ? "saved" : "error");
+      // the page's own list of highlights refreshes
+      if (r.ok) window.dispatchEvent(new CustomEvent("kos:annotations-saved", { detail: url }));
     } catch { setState("error"); }
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -226,7 +229,7 @@ function Failure({ onFailed }: { onFailed?: () => void }) {
 
 /** The PDF reader inside the page (Inkbar on PDF.js): pages with selectable
  *  text, search, thumbnails, outline, zoom, download and print. */
-export default function PdfViewerInner({ url, docKey, page, quote, height = "80vh", onFailed, annotationsUrl, saved }: PdfViewerProps) {
+export default function PdfViewerInner({ url, docKey, page, quote, jumpKey, height = "80vh", onFailed, annotationsUrl, saved }: PdfViewerProps) {
   const [side, setSide] = useState(false);
   const store = useAnnotationStore(annotationsUrl, saved);
   const editable = !!annotationsUrl;
@@ -272,7 +275,7 @@ export default function PdfViewerInner({ url, docKey, page, quote, height = "80v
         <div style={{ flex: 1, minWidth: 0, position: "relative" }}><InkViewport /></div>
       </div>
       {editable && <><InkThreadPopover /><DocRef target={store.doc} /></>}
-      <JumpTo page={page} quote={quote} />
+      <JumpTo page={page} quote={quote} jumpKey={jumpKey} />
       <Failure onFailed={onFailed} />
     </InkRoot>
   );

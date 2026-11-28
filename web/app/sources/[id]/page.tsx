@@ -12,14 +12,22 @@ import { api, ApiError } from "@/lib/api";
 import { LINK_KIND } from "@/lib/analysis";
 import { loadSections, type Section } from "@/lib/sections";
 import { loadDisciplines, type Discipline } from "@/lib/disciplines";
-import { BranchPicker } from "@/components/BranchPicker";
+import { SourceEdit } from "@/components/SourceEdit";
+import { SourceHighlights } from "@/components/SourceHighlights";
 import { Chapters } from "@/components/Chapters";
 import { useMe } from "@/lib/useMe";
 
-type Version = { id: string; mime: string; original_filename: string | null; origin: string; stored: boolean };
+type Version = { id: string; mime: string; original_filename: string | null; origin: string; stored: boolean; page_count: number | null };
 type Source = {
   id: string; title: string; kind: string; status: string; authors_text: string | null; url: string | null;
   publication_id: string | null; sections: string[]; versions: Version[]; disciplines: { id: string; name: string }[];
+  authors?: { id: string; name: string; role: string | null }[]; created_at: string;
+};
+const STATUS: Record<string, string> = { uploaded: "en cola", processing: "procesándose", ready: "lista", failed: "con error", archived: "archivada" };
+const TYPE: Record<string, string> = {
+  "application/pdf": "PDF", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint", "application/epub+zip": "EPUB",
+  "text/markdown": "Markdown", "text/plain": "Texto", "text/vtt": "Subtítulos", "application/x-subrip": "Subtítulos",
 };
 type Related = {
   concepts: { id: string; slug: string; name: string; claims: number }[];
@@ -38,6 +46,8 @@ export default function SourcePage() {
   const [all, setAll] = useState<{ id: string; title: string }[]>([]);
   const [linkTo, setLinkTo] = useState({ other: "", note: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [jump, setJump] = useState<{ page: number; quote: string | null; n: number } | null>(null);
 
   const load = useCallback(async () => {
     setS(await api<Source>(`/api/sources/${id}`));
@@ -55,11 +65,6 @@ export default function SourcePage() {
     try { await fn(); setMsg({ ok: true, text: ok }); await load(); }
     catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : "Error." }); }
   }
-  const toggleSection = (key: string) => {
-    const next = s!.sections.includes(key) ? s!.sections.filter((k) => k !== key) : [...s!.sections, key];
-    if (next.length === 0) { setMsg({ ok: false, text: "Debe estar al menos en una sección." }); return; }
-    act(() => api(`/api/sources/${id}/sections`, { method: "PUT", body: JSON.stringify({ sections: next }) }), "Secciones guardadas.");
-  };
   const name = (k: string) => sections.find((x) => x.key === k)?.name ?? k;
 
   if (!s) return <main><Header user={user} /><p className={msg ? "error" : "muted"}>{msg?.text ?? "Cargando…"}</p></main>;
@@ -72,10 +77,33 @@ export default function SourcePage() {
       <Header user={user} />
       <p className="muted"><Link href="/library">← Biblioteca</Link></p>
       <h1 style={{ marginBottom: 4 }}>{s.title}</h1>
-      <p className="muted" style={{ marginTop: 0 }}>
-        {s.authors_text ?? ""}{v && <>{s.authors_text ? " · " : ""}<a href={`/api/sources/${s.id}/versions/${v.id}/file`} target="_blank" rel="noopener">abrir original</a></>}
-        {s.url && <> · <a href={s.url} target="_blank" rel="noopener noreferrer">enlace</a></>}
+      <div className="facts">
+        {s.authors?.length ? <span>{s.authors.map((a, i) => <span key={a.id}>{i > 0 && "; "}<Link href={`/people/${a.id}`}>{a.name}</Link></span>)}</span>
+          : s.authors_text ? <span>{s.authors_text}</span> : null}
+        <span>{s.url?.startsWith("https://www.youtube.com/") ? "YouTube" : v ? TYPE[v.mime] ?? v.mime : s.kind}{v?.page_count ? ` · ${v.page_count} págs.` : ""}</span>
+        <span>{STATUS[s.status] ?? s.status}</span>
+        {rel && <span>{rel.concepts.length} concepto(s) · {rel.concepts.reduce((n, c) => n + c.claims, 0)} afirmación(es)</span>}
+        <span>añadida el {new Date(s.created_at).toLocaleDateString("es-ES")}</span>
+        {s.sections.map((k) => <span key={k} className="badge">{name(k)}</span>)}
+        {s.disciplines.map((d) => <span key={d.id} className="badge" style={{ borderStyle: "dashed" }}>{d.name}</span>)}
+      </div>
+      <p className="row" style={{ justifyContent: "flex-start", gap: 10, marginTop: 0 }}>
+        <button onClick={() => setEditing(!editing)}>{editing ? "Cerrar edición" : "Editar"}</button>
+        {v && <a href={`/api/sources/${s.id}/versions/${v.id}/file`} target="_blank" rel="noopener">Abrir original</a>}
+        {s.url && <a href={s.url} target="_blank" rel="noopener noreferrer">Enlace</a>}
+        {s.publication_id && <Link href={`/studies/${s.publication_id}`}>Ficha del estudio</Link>}
       </p>
+      {editing && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <SourceEdit source={s} sections={sections} branches={branches} onBranchesChanged={loadBranches}
+            onDone={() => { setEditing(false); load(); }} />
+        </div>
+      )}
+      <nav className="toc" aria-label="En esta página">
+        {v?.mime === "application/pdf" && <><a href="#leer">Leer</a><a href="#subrayados">Subrayados</a></>}
+        {s.status === "ready" && !["video", "audio"].includes(s.kind) && <a href="#capitulos">Capítulos</a>}
+        <a href="#trata">De qué trata</a><a href="#aporta">Qué aporta</a><a href="#relacionado">Relacionado</a><a href="#gestion">Gestión</a>
+      </nav>
       {v && !v.stored && (
         <p className="error" style={{ marginTop: 0 }}>
           El original no está en el servidor (las copias de seguridad no incluyen tus archivos).
@@ -83,53 +111,42 @@ export default function SourcePage() {
           volverá a su sitio con todo lo que ya tenía, sin procesarlo de nuevo.
         </p>
       )}
-      {s.url?.startsWith("https://www.youtube.com/") && (
-        <p style={{ marginTop: 0 }}>
-          <button onClick={() => { if (confirm("¿Volver a descargar los subtítulos (o el audio) de YouTube? La transcripción actual se sustituye; el archivo anterior se conserva.")) act(() => api(`/api/sources/${id}/refetch`, { method: "POST" }), "Descargando de nuevo; tardará unos minutos."); }}>
-            Volver a descargar de YouTube
-          </button>{" "}
-          <span className="muted" style={{ fontSize: "0.85rem" }}>Útil si la transcripción salió en otro idioma o incompleta.</span>
-        </p>
-      )}
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
 
       {v?.mime === "application/pdf" && (
-        <details open style={{ marginBottom: 12 }}>
+        <details open style={{ marginBottom: 12 }} id="leer">
           <summary><strong>Leer el documento</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>· <Link href={`/read/${s.id}?v=${v.id}`}>pantalla completa</Link></span></summary>
-          <PdfViewer url={`/api/sources/${s.id}/versions/${v.id}/file`} docKey={v.id} height="75vh" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`} />
+          <PdfViewer url={`/api/sources/${s.id}/versions/${v.id}/file`} docKey={v.id} height="75vh" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`}
+            page={jump?.page} quote={jump?.quote} jumpKey={jump?.n} />
         </details>
       )}
+      {v?.mime === "application/pdf" && (<>
+        <h2 id="subrayados">Subrayados de este documento</h2>
+        <div className="card">
+          <SourceHighlights sourceId={s.id} onGo={(page, quote) => {
+            setJump((j) => ({ page, quote, n: (j?.n ?? 0) + 1 }));
+            document.getElementById("leer")?.scrollIntoView({ behavior: "smooth" });
+          }} />
+        </div>
+      </>)}
 
       {s.status === "ready" && !["video", "audio"].includes(s.kind) && (
         <>
-          <h2>Capítulos</h2>
+          <h2 id="capitulos">Capítulos</h2>
           <Chapters sourceId={s.id} />
         </>
       )}
 
-      <h2>Secciones</h2>
-      <div className="card row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
-        {sections.map((x) => (
-          <button key={x.key} className={s.sections.includes(x.key) ? "primary" : ""} onClick={() => toggleSection(x.key)} aria-pressed={s.sections.includes(x.key)}>
-            {x.name}
-          </button>
-        ))}
-        <span className="muted" style={{ fontSize: "0.85rem" }}>Puede estar en varias a la vez.</span>
-      </div>
-
-      <h2>Rama</h2>
-      <div className="card">
-        <BranchPicker all={branches} value={s.disciplines.map((d) => d.id)} onCreated={loadBranches}
-          onChange={(ids) => act(() => api(`/api/sources/${id}/disciplines`, { method: "PUT", body: JSON.stringify({ discipline_ids: ids }) }), "Rama guardada.")} />
-      </div>
-
-      <h2>De qué trata ({rel?.concepts.length ?? 0} conceptos)</h2>
+      <h2 id="trata">De qué trata ({rel?.concepts.length ?? 0} conceptos)</h2>
       <div className="card">
         {!rel || rel.concepts.length === 0 ? <p className="muted" style={{ margin: 0 }}>Aún no hay afirmaciones que citen esta fuente. Extrae conocimiento o crea afirmaciones desde la búsqueda.</p> :
           rel.concepts.map((c) => <Link key={c.id} href={`/concepts/${c.slug}`} className="badge" style={{ marginRight: 6, display: "inline-block", marginBottom: 4 }}>{c.name} ({c.claims})</Link>)}
       </div>
 
-      <h2>Relacionado en otras secciones</h2>
+      <h2 id="aporta">Qué aporta a tu biblioteca</h2>
+      <SourceContribution sourceId={s.id} />
+
+      <h2 id="relacionado">Relacionado en otras secciones</h2>
       <p className="muted" style={{ marginTop: 0 }}>Fuentes que tratan los mismos conceptos, y las que tú has enlazado.</p>
       {bySection.size === 0 ? <div className="card"><p className="muted" style={{ margin: 0 }}>Nada todavía.</p></div> : (
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
@@ -160,16 +177,23 @@ export default function SourcePage() {
         <button disabled={!linkTo.other}>Enlazar</button>
       </form>
 
-      <h2>Qué aporta a tu biblioteca</h2>
-      <SourceContribution sourceId={s.id} />
 
       {rel && rel.courses.length > 0 && (<><h2>Cursos que la usan</h2><div className="card">{rel.courses.map((c) => <div key={c.id}><Link href={`/learning/courses/${c.id}`}>{c.title}</Link></div>)}</div></>)}
 
+      <h2 id="gestion">Gestión</h2>
+      {s.url?.startsWith("https://www.youtube.com/") && (
+        <p className="card">
+          <button onClick={() => { if (confirm("¿Volver a descargar los subtítulos (o el audio) de YouTube? La transcripción actual se sustituye; el archivo anterior se conserva.")) act(() => api(`/api/sources/${id}/refetch`, { method: "POST" }), "Descargando de nuevo; tardará unos minutos."); }}>
+            Volver a descargar de YouTube
+          </button>{" "}
+          <span className="muted" style={{ fontSize: "0.85rem" }}>Útil si la transcripción salió en otro idioma o incompleta.</span>
+        </p>
+      )}
       {s.status === "ready" && (
         <>
-          <h2>Conocimiento</h2>
+          <h3>Conocimiento</h3>
           <div className="card"><ExtractKnowledge sourceId={s.id} onClose={() => {}} /></div>
-          <h2>¿Es un estudio científico?</h2>
+          <h3>¿Es un estudio científico?</h3>
           <div className="card"><StudyLink sourceId={s.id} current={s.publication_id} onDone={load} /></div>
         </>
       )}

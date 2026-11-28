@@ -78,3 +78,9 @@ mark { background: #fde68a; color: inherit; padding: 0 2px; border-radius: 2px; 
 .ink-save.error { color: var(--danger); }
 .my-marks { list-style: none; margin: 0; padding: 8px; font-size: 0.85rem; overflow-y: auto; }
 .my-marks li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.plain-list { list-style: none; margin: 0; padding: 0; }
+.plain-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.plain-list li:last-child { border-bottom: 0; }
+.toc { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.9rem; margin: 4px 0 12px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 0.9rem; margin: 0 0 8px; }
+h2[id] { scroll-margin-top: 12px; }
