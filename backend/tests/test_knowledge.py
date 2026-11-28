@@ -360,3 +360,44 @@ async def test_a_contradiction_whose_claim_went_leaves_revision(auth_client, db)
     assert all(
         t["kind"] != "contradiction" for t in (await auth_client.get("/api/review-tasks")).json()
     )
+
+
+async def test_claim_with_a_concept_by_name_and_search_filters(auth_client, db):
+    r = await auth_client.post(
+        "/api/sources",
+        files={"file": ("PRUEBA s.md", TEXT.encode())},
+        data={"authors": '[{"name": "Autora PRUEBA"}]'},
+    )
+    sid = r.json()["source"]["id"]
+    pid = r.json()["source"]["authors"][0]["id"]
+    await run_jobs()
+    seg = (await db.scalars(select(SourceSegment).order_by(SourceSegment.ordinal))).first()
+    quote = seg.text.splitlines()[0][:20].strip()
+    r = await auth_client.post(
+        "/api/claims",
+        json={
+            "text": "Algo",
+            "claim_type": "opinion",
+            "entities": [{"name": "Concepto nuevo PRUEBA"}],
+            "evidence": [{"segment_id": str(seg.id), "quote": quote}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    again = await auth_client.post(
+        "/api/claims",
+        json={
+            "text": "Otra",
+            "claim_type": "opinion",
+            "entities": [{"name": "concepto nuevo prueba"}],
+            "evidence": [{"segment_id": str(seg.id), "quote": quote}],
+        },
+    )
+    assert again.status_code == 201
+    from kos.models import ClaimEntity
+
+    ents = (await db.scalars(select(ClaimEntity.entity_id))).all()
+    assert len(set(ents)) == 1  # the same concept both times
+    word = seg.text.split()[1]
+    assert (await auth_client.get(f"/api/search?q={word}&mode=keyword&author={pid}")).json()
+    assert (await auth_client.get(f"/api/search?q={word}&mode=keyword&kind=video")).json() == []
+    assert sid

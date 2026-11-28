@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from kos import embeddings
 from kos.api.deps import DbDep, SettingsDep, UserDep
@@ -171,7 +171,11 @@ async def search(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     section: Annotated[str | None, Query(max_length=40)] = None,
     discipline: uuid.UUID | None = None,
+    author: uuid.UUID | None = None,
+    kind: Literal["document", "video", "audio", "web", "note"] | None = None,
 ):
+    """Fragments matching ``q``, optionally only in the sources of a section, a branch,
+    an author or a kind (all the filters given apply together)."""
     sources = None
     if section:
         from kos.library.sections import section_sources
@@ -182,6 +186,8 @@ async def search(
 
         branch = set(await discipline_sources(db, discipline))
         sources = [s for s in sources if s in branch] if sources is not None else list(branch)
+    for extra in await _extra_filters(db, author, kind):
+        sources = [x for x in sources if x in extra] if sources is not None else list(extra)
     try:
         ordered = await hybrid_hits(db, q, mode, limit, s.semantic_min_score, sources)
     except SemanticUnavailable:
@@ -210,3 +216,22 @@ def _available() -> bool:
     except EmbeddingsUnavailable:
         return False
     return True
+
+
+async def _extra_filters(db, author, kind) -> list[set[uuid.UUID]]:
+    from kos.models import Source, SourceAuthor
+
+    out = []
+    if author:
+        out.append(
+            set(
+                (
+                    await db.scalars(
+                        select(SourceAuthor.source_id).where(SourceAuthor.person_id == author)
+                    )
+                ).all()
+            )
+        )
+    if kind:
+        out.append(set((await db.scalars(select(Source.id).where(Source.kind == kind))).all()))
+    return out

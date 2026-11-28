@@ -446,7 +446,8 @@ async def undo(merge_id: uuid.UUID, db: DbDep, _: UserDep):
 
 
 class ClaimEntityIn(BaseModel):
-    id: uuid.UUID
+    id: uuid.UUID | None = None
+    name: str | None = Field(default=None, max_length=300)  # new or existing, by name
     role: Literal["subject", "object", "mentioned"] = "subject"
 
 
@@ -467,11 +468,20 @@ class ClaimIn(BaseModel):
 @router.post("/claims", status_code=status.HTTP_201_CREATED)
 async def create_claim(body: ClaimIn, db: DbDep, _: UserDep):
     try:
+        entities = []
+        for x in body.entities:  # a concept by id, or by name (found or created)
+            if x.id:
+                entities.append((x.id, x.role))
+            elif x.name and x.name.strip():
+                e = await ks.entity_with_alias(db, x.name.strip()) or await ks.create_entity(
+                    db, type_key="concept", name=x.name.strip(), origin="user"
+                )
+                entities.append((e.id, x.role))
         c = await ks.add_claim(
             db,
             text_=body.text,
             claim_type=body.claim_type,
-            entities=[(x.id, x.role) for x in body.entities],
+            entities=entities,
             evidence=[(x.segment_id, x.quote) for x in body.evidence],
             person_id=body.person_id,
             context=body.context,

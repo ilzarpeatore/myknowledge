@@ -97,3 +97,4 @@ h2[id] { scroll-margin-top: 12px; }
 .sel-wrap { display: flex; gap: 8px; align-items: flex-start; }
 .sel-wrap > input[type="checkbox"] { margin-top: 18px; }
 .sel-wrap > .card, .sel-wrap > div { flex: 1; min-width: 0; }
+.fragment-text { white-space: pre-wrap; max-height: 220px; overflow-y: auto; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-size: 0.9rem; }
