@@ -200,7 +200,7 @@ export default function LibraryPage() {
   }
 
   // several at once: archive, add to a section, add a branch
-  async function bulk(kind: "archive" | "section" | "branch", value?: string) {
+  async function bulk(kind: "archive" | "section" | "branch" | "author", value?: string, who?: Author) {
     const chosen = items.filter((x) => sel.has(x.id));
     let ok = 0;
     for (const s of chosen) {
@@ -208,6 +208,8 @@ export default function LibraryPage() {
         if (kind === "archive") await api(`/api/sources/${s.id}/archive`, { method: "POST" });
         else if (kind === "section" && value && !s.sections.includes(value))
           await api(`/api/sources/${s.id}/sections`, { method: "PUT", body: JSON.stringify({ sections: [...s.sections, value] }) });
+        else if (kind === "author" && who && !(s.authors ?? []).some((a) => a.id && a.id === who.id))
+          await api(`/api/sources/${s.id}/authors`, { method: "PUT", body: JSON.stringify({ authors: [...(s.authors ?? []).map((a) => ({ id: a.id })), who.id ? { id: who.id } : { name: who.name }] }) });
         else if (kind === "branch" && value && !(s.disciplines ?? []).some((d) => d.id === value))
           await api(`/api/sources/${s.id}/disciplines`, { method: "PUT", body: JSON.stringify({ discipline_ids: [...(s.disciplines ?? []).map((d) => d.id), value] }) });
         ok++;
@@ -309,6 +311,9 @@ export default function LibraryPage() {
             <option value="">Añadir rama…</option>
             {ordered(branches).map(({ d, depth }) => <option key={d.id} value={d.id}>{"\u00a0\u00a0".repeat(depth)}{d.name}</option>)}
           </select>
+          <div style={{ minWidth: 220 }}>
+            <AuthorPicker single value={[]} onChange={(v) => v[0] && bulk("author", undefined, v[0])} placeholder="Añadir autor…" />
+          </div>
           <button className="link" onClick={() => setSel(new Set())}>Quitar selección</button>
         </div>
       )}

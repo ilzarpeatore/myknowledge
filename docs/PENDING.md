@@ -205,7 +205,7 @@ Para hacer:
 - [ ] Ver Word, PowerPoint y EPUB dentro de la app; en las diapositivas, la cita muestra la diapositiva con su texto.
 - [x] 2026-11-28 Experiencia de cada página: menú agrupado con pendientes de Revisión; Inicio con «Continuar»; Biblioteca (añadir plegado, menú ⋯, orden, selección múltiple, conocimiento por fuente); página de la fuente reordenada con sus subrayados; ficha del concepto con índice y búsqueda de fragmentos; Revisión con pestañas, decisiones en bloque y citas; Estudiar (rama, nuevas al día, teclado, racha, previsión); Buscar (tipo, autor, subrayados, crear afirmación); Preguntar (ideas, historial con buscador, guardar en Apuntes); Estudios (filtros, orden, quién lo cita, qué respalda); Autores; Aprendizaje (continuar lección); Sistema e IA (avisos con qué hacer, gasto por tarea). Fallos arreglados: «…» en contradicciones cuya afirmación se borró, casillas enormes, «study» sin traducir.
 - [ ] Revisión: atajos de teclado para decidir rápido.
-- [ ] Biblioteca: asignar autor a varias fuentes a la vez.
+- [x] 2026-11-28 Biblioteca: añadir un autor a varias fuentes a la vez (selección → «Añadir autor…»).
 - [ ] Estudiar: el límite de nuevas al día y su cuenta se guardan en el navegador (no se comparten entre dispositivos).
 También en la lista del usuario:
 - [ ] Definiciones en lote (p. ej. conceptos de una rama sin definición), con coste antes de empezar.
