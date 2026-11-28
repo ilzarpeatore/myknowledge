@@ -1,9 +1,9 @@
 """AI configuration and spending: budget, task routing, recent runs."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -54,6 +54,7 @@ class Overview(BaseModel):
     models: list[ModelOut]
     routes: list[RouteOut]
     recent_runs: list[RunOut]
+    by_task: list[dict[str, Any]] = []  # this month: calls and cost per task
 
 
 @router.get("", response_model=Overview)
@@ -76,7 +77,23 @@ async def overview(db: DbDep, _: UserDep, runs: Annotated[int, Query(ge=0, le=20
             RunOut.model_validate(r, from_attributes=True)
             for r in await db.scalars(select(AIRun).order_by(AIRun.created_at.desc()).limit(runs))
         ],
+        by_task=await _by_task(db, month),
     )
+
+
+async def _by_task(db, month: str) -> list[dict[str, Any]]:
+    """Calls and cost per task in the month (YYYY-MM), most expensive first."""
+    from sqlalchemy import func
+
+    start = datetime.strptime(month + "-01", "%Y-%m-%d").replace(tzinfo=UTC)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    rows = await db.execute(
+        select(AIRun.task, func.count(), func.coalesce(func.sum(AIRun.cost_usd), 0))
+        .where(AIRun.created_at >= start, AIRun.created_at < end)
+        .group_by(AIRun.task)
+        .order_by(func.coalesce(func.sum(AIRun.cost_usd), 0).desc())
+    )
+    return [{"task": t, "calls": n, "cost_usd": float(c)} for t, n, c in rows.all()]
 
 
 class BudgetIn(BaseModel):

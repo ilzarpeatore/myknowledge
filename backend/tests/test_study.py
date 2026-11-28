@@ -312,3 +312,28 @@ async def test_gap_report_separates_library_from_learning(auth_client, setup, db
     scoped = (await auth_client.get(f"/api/study/gaps?course_id={setup['course'].id}")).json()
     assert scoped["concepts"] == 1
     assert await db.scalar(select(func.count()).select_from(Flashcard)) == 1
+
+
+async def test_summary_forecast_streak_and_branch_filter(auth_client, setup, db):
+    from kos.models import Discipline, EntityDiscipline
+
+    fid = uuid.UUID(setup["fallo"]["id"])
+    card = cards.add_card(db, entity_id=fid, front="¿Q?", back="R", kind="qa", origin="user")
+    await db.commit()
+    s = (await auth_client.get("/api/study/summary")).json()
+    assert len(s["forecast"]) == 7 and s["forecast"][0] >= 1 and s["streak"] == 0
+    await auth_client.post(f"/api/flashcards/{card.id}/review", json={"rating": 3})
+    assert (await auth_client.get("/api/study/summary")).json()["streak"] == 1
+    d = Discipline(name="Rama PRUEBA", slug="rama-prueba")
+    db.add(d)
+    await db.flush()
+    other = Discipline(name="Otra PRUEBA", slug="otra-prueba")
+    db.add(other)
+    await db.flush()
+    db.add(EntityDiscipline(entity_id=fid, discipline_id=d.id))
+    await db.commit()
+    card2 = cards.add_card(db, entity_id=fid, front="¿Q2?", back="R2", kind="qa", origin="user")
+    await db.commit()
+    got = (await auth_client.get(f"/api/study/due?discipline_id={d.id}")).json()
+    assert str(card2.id) in [c["id"] for c in got]
+    assert (await auth_client.get(f"/api/study/due?discipline_id={other.id}")).json() == []

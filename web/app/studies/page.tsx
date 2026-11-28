@@ -19,6 +19,9 @@ export default function StudiesPage() {
   const [manual, setManual] = useState({ title: "", year: "", study_type: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string; id?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sort, setSort] = useState("recent");
+  const [quality, setQuality] = useState("");
+  const [stype, setStype] = useState("");
 
   useEffect(() => {
     if (!user) return;
@@ -88,13 +91,36 @@ export default function StudiesPage() {
 
       <div className="row" style={{ marginTop: 20 }}>
         <input placeholder="Buscar por título, autor o DOI…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 360 }} />
+        <select value={stype} onChange={(e) => setStype(e.target.value)} style={{ maxWidth: 200 }} aria-label="Tipo de estudio">
+          <option value="">Todos los tipos</option>
+          {[...new Set(items.map((s) => s.study_type).filter(Boolean) as string[])].sort().map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <select value={quality} onChange={(e) => setQuality(e.target.value)} style={{ maxWidth: 180 }} aria-label="Calidad">
+          <option value="">Cualquier calidad</option>
+          {Object.entries(QUALITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 200 }} aria-label="Orden">
+          <option value="recent">Añadidos recientemente</option>
+          <option value="year">Año (más recientes)</option>
+          <option value="quality">Calidad (mejor primero)</option>
+          <option value="claims">Más afirmaciones</option>
+          <option value="title">Título (A-Z)</option>
+        </select>
       </div>
       <div className="card table-wrap" style={{ marginTop: 12 }}>
         {items.length === 0 ? <p className="muted">{q ? "No hay resultados." : "Aún no hay estudios."}</p> : (
           <table>
             <thead><tr><th>Estudio</th><th>Año</th><th>Tipo</th><th>Calidad</th><th>Afirmaciones</th></tr></thead>
             <tbody>
-              {items.map((s) => (
+              {(() => {
+                const rank: Record<string, number> = { high: 0, moderate: 1, low: 2, not_assessed: 3 };
+                const shown = items.filter((s) => (!quality || s.methodological_quality === quality) && (!stype || s.study_type === stype));
+                if (sort === "year") shown.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+                if (sort === "quality") shown.sort((a, b) => (rank[a.methodological_quality] ?? 9) - (rank[b.methodological_quality] ?? 9));
+                if (sort === "claims") shown.sort((a, b) => (b.claims ?? 0) - (a.claims ?? 0));
+                if (sort === "title") shown.sort((a, b) => a.title.localeCompare(b.title, "es"));
+                return shown;
+              })().map((s) => (
                 <tr key={s.id}>
                   <td>
                     <Link href={`/studies/${s.id}`}>{s.title}</Link>

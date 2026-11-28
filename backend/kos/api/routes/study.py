@@ -182,13 +182,29 @@ async def card_history(card_id: uuid.UUID, db: DbDep, _: UserDep):
 
 @router.get("/study/due")
 async def due(
-    db: DbDep, _: UserDep, limit: int = Query(20, ge=1, le=200), entity_id: uuid.UUID | None = None
+    db: DbDep,
+    _: UserDep,
+    limit: int = Query(20, ge=1, le=200),
+    entity_id: uuid.UUID | None = None,
+    discipline_id: uuid.UUID | None = None,
 ):
+    """Cards due now, optionally of one concept or of the concepts in a branch (and its
+    sub-areas)."""
     stmt = select(Flashcard).where(
         Flashcard.status == "active", Flashcard.due_at <= datetime.now(UTC)
     )
     if entity_id:
         stmt = stmt.where(Flashcard.entity_id == entity_id)
+    if discipline_id:
+        from kos.library.disciplines import with_descendants
+        from kos.models import EntityDiscipline
+
+        ids = await with_descendants(db, [discipline_id])
+        stmt = stmt.where(
+            Flashcard.entity_id.in_(
+                select(EntityDiscipline.entity_id).where(EntityDiscipline.discipline_id.in_(ids))
+            )
+        )
     rows = (await db.scalars(stmt.order_by(Flashcard.due_at).limit(limit))).all()
     return [await _card_out(db, c, with_preview=True) for c in rows]
 
@@ -201,7 +217,35 @@ async def summary(db: DbDep, _: UserDep):
     async def n(stmt):
         return await db.scalar(stmt)
 
+    # the next 7 days (day 0 = rest of today) and the streak of days with reviews
+    due_dates = (
+        await db.scalars(
+            select(Flashcard.due_at).where(
+                Flashcard.status == "active", Flashcard.due_at <= start + timedelta(days=7)
+            )
+        )
+    ).all()
+    forecast = [0] * 7
+    for d in due_dates:
+        forecast[max(0, min(6, (d - start).days))] += 1
+    days = set(
+        (
+            await db.scalars(
+                select(func.date(FlashcardReview.reviewed_at)).where(
+                    FlashcardReview.reviewed_at >= start - timedelta(days=400)
+                )
+            )
+        ).all()
+    )
+    streak, day = 0, start.date()
+    if day not in days:  # today not done yet: the streak still counts until yesterday
+        day -= timedelta(days=1)
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
     return {
+        "forecast": forecast,
+        "streak": streak,
         "due_now": await gaps.count_due(db, now),
         "due_tomorrow": await n(
             select(func.count())

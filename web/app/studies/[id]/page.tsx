@@ -60,6 +60,12 @@ export default function StudyPage() {
       <Header user={user} />
       <p className="muted"><Link href="/studies">← Estudios</Link></p>
       <h1 style={{ marginBottom: 4 }}>{s.title}</h1>
+      <div className="facts">
+        <span className="badge">{QUALITY[s.methodological_quality]}</span>
+        {s.study_type && <span>{s.study_type}</span>}
+        {s.sample_size && <span>n = {s.sample_size}</span>}
+        <a href="#editar">Calidad y ficha metodológica</a>
+      </div>
       <p className="muted" style={{ marginTop: 0 }}>
         {[s.authors_text, s.journal, s.year].filter(Boolean).join(" · ")}
         {s.doi && <> · DOI <a href={`https://doi.org/${s.doi}`} target="_blank" rel="noopener noreferrer">{s.doi}</a></>}
@@ -69,6 +75,31 @@ export default function StudyPage() {
       </p>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
 
+      {s.abstract && (<><h2>Resumen</h2><p className="muted">{s.abstract}</p></>)}
+
+      <h2>Documentos vinculados ({s.sources.length})</h2>
+      {s.sources.length === 0
+        ? <p className="muted">Ninguno. En la Biblioteca, «Vincular a estudio» en el PDF del artículo.</p>
+        : <>
+          <ul>{s.sources.map((x) => <li key={x.id}><Link href={`/sources/${x.id}`}>{x.title}</Link></li>)}</ul>
+          {s.sources.map((x, i) => <SourceReader key={x.id} sourceId={x.id} open={i === 0} />)}
+        </>}
+
+      <StudyImpact id={s.id} />
+
+      <h2>Afirmaciones del estudio ({s.claim_list.length})</h2>
+      {s.claim_list.length === 0 && <p className="muted">Aún no hay afirmaciones. Extrae conocimiento del documento vinculado.</p>}
+      {s.claim_list.map((c) => (
+        <div className="card" key={c.id} style={{ marginBottom: 8 }}>
+          <div className="row">
+            <span>{c.text}</span>
+            <span className="badge">{CLAIM_TYPES[c.claim_type] ?? c.claim_type}{c.origin === "ai" ? " · IA" : c.origin === "mcp" ? " · MCP" : ""}{c.review_status === "pending" ? " · pendiente" : ""}</span>
+          </div>
+          <div className="muted">{c.entities.map((e, i) => <span key={e.slug}>{i ? ", " : ""}<Link href={`/concepts/${e.slug}`}>{e.name}</Link></span>)}</div>
+        </div>
+      ))}
+      <details id="editar" style={{ marginTop: 16 }} open={s.methodological_quality === "not_assessed"}>
+        <summary><strong>Calidad y ficha metodológica</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(tu evaluación; editar)</span></summary>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Calidad metodológica <span className="badge">{QUALITY[s.methodological_quality]}</span></h3>
         <p className="muted" style={{ marginTop: 0 }}>
@@ -105,27 +136,42 @@ export default function StudyPage() {
         </p>
       </div>
 
-      {s.abstract && (<><h2>Resumen</h2><p className="muted">{s.abstract}</p></>)}
-
-      <h2>Documentos vinculados ({s.sources.length})</h2>
-      {s.sources.length === 0
-        ? <p className="muted">Ninguno. En la Biblioteca, «Vincular a estudio» en el PDF del artículo.</p>
-        : <>
-          <ul>{s.sources.map((x) => <li key={x.id}><Link href={`/sources/${x.id}`}>{x.title}</Link></li>)}</ul>
-          {s.sources.map((x, i) => <SourceReader key={x.id} sourceId={x.id} open={i === 0} />)}
-        </>}
-
-      <h2>Afirmaciones del estudio ({s.claim_list.length})</h2>
-      {s.claim_list.length === 0 && <p className="muted">Aún no hay afirmaciones. Extrae conocimiento del documento vinculado.</p>}
-      {s.claim_list.map((c) => (
-        <div className="card" key={c.id} style={{ marginBottom: 8 }}>
-          <div className="row">
-            <span>{c.text}</span>
-            <span className="badge">{CLAIM_TYPES[c.claim_type] ?? c.claim_type}{c.origin === "ai" ? " · IA" : c.origin === "mcp" ? " · MCP" : ""}{c.review_status === "pending" ? " · pendiente" : ""}</span>
-          </div>
-          <div className="muted">{c.entities.map((e, i) => <span key={e.slug}>{i ? ", " : ""}<Link href={`/concepts/${e.slug}`}>{e.name}</Link></span>)}</div>
-        </div>
-      ))}
+      </details>
     </main>
   );
 }
+
+type Impact = {
+  cited_in: { id: string; title: string; mentions: number }[];
+  checks: { id: string; verdict: string; status: string; claim: { id: string; text: string }; person: { id: string; name: string } | null }[];
+};
+const VERDICT: Record<string, string> = { supports: "lo respalda", contradicts: "lo contradice", partial: "lo respalda en parte" };
+
+/** Who cites this study in your library, and which claims of teachers or books it
+ *  supports or contradicts. */
+function StudyImpact({ id }: { id: string }) {
+  const [d, setD] = useState<Impact | null>(null);
+  useEffect(() => { api<Impact>(`/api/publications/${id}/impact`).then(setD).catch(() => {}); }, [id]);
+  if (!d) return null;
+  return (<>
+    <h2>Quién lo cita en tu biblioteca ({d.cited_in.length})</h2>
+    <div className="card">
+      {d.cited_in.length === 0 ? <p className="muted" style={{ margin: 0 }}>Ninguna fuente lo cita (o su referencia no está vinculada a este estudio en Referencias).</p> : (
+        <ul className="plain-list">{d.cited_in.map((c) => <li key={c.id}><Link href={`/sources/${c.id}`}>{c.title}</Link> <span className="muted">· {c.mentions} mención(es)</span></li>)}</ul>
+      )}
+    </div>
+    <h2>Qué respalda o contradice ({d.checks.length})</h2>
+    <div className="card">
+      {d.checks.length === 0 ? <p className="muted" style={{ margin: 0 }}>Aún no se ha comparado con afirmaciones de profesores o libros («Comprobar con estudios» en la ficha de un concepto).</p> : (
+        <ul className="plain-list">{d.checks.map((c) => (
+          <li key={c.id}>
+            <span className={c.verdict === "contradicts" ? "error" : "ok"}>Este estudio {VERDICT[c.verdict] ?? c.verdict}:</span>{" "}
+            «{c.claim.text}»{c.person && <> — <Link href={`/people/${c.person.id}`}>{c.person.name}</Link></>}
+            {c.status === "proposed" && <span className="muted"> · propuesto por la IA, sin confirmar</span>}
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  </>);
+}
+

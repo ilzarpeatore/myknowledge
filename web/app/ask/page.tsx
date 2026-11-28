@@ -41,6 +41,19 @@ export default function AskPage() {
   const [thread, setThread] = useState<Q[]>([]);
   const [history, setHistory] = useState<Q[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [hq, setHq] = useState("");  // filter for past questions
+  const [ideas, setIdeas] = useState<string[]>([]);
+  useEffect(() => {  // suggested questions from your main concepts
+    api<{ items?: { canonical_name: string }[] } | { canonical_name: string }[]>("/api/concepts?sort=importance&page_size=3")
+      .then((r) => {
+        const names = (Array.isArray(r) ? r : r.items ?? []).map((x) => x.canonical_name).slice(0, 3);
+        setIdeas(names.flatMap((n, i) => [
+          i === 0 ? `¿Qué dicen mis fuentes sobre ${n.toLowerCase()}?` : null,
+          i === 1 ? `¿En qué discrepan mis fuentes sobre ${n.toLowerCase()}?` : null,
+          i === 2 ? `¿Qué dicen los estudios sobre ${n.toLowerCase()}?` : null,
+        ].filter(Boolean) as string[]));
+      }).catch(() => {});
+  }, []);
 
   const loadHistory = useCallback(() => api<Q[]>("/api/queries?limit=30").then(setHistory).catch(() => {}), []);
   useEffect(() => { if (user) loadHistory(); }, [user, loadHistory]);
@@ -128,6 +141,11 @@ export default function AskPage() {
           {thread.length > 0 && <button type="button" disabled={question.trim().length < 3 || pending} onClick={(e) => ask(e, true)}>Seguir sobre lo anterior</button>}
         </div>
         {err && <p className="error">{err}</p>}
+        {ideas.length > 0 && !question && (
+          <p className="muted" style={{ fontSize: "0.85rem", marginBottom: 0 }}>Ideas:{" "}
+            {ideas.map((x) => <button key={x} type="button" className="link" style={{ marginRight: 10 }} onClick={() => setQuestion(x)}>{x}</button>)}
+          </p>
+        )}
       </form>
 
       {thread.map((q) => <AnswerView key={q.id} q={q} />)}
@@ -136,7 +154,8 @@ export default function AskPage() {
         <>
           <h2>Preguntas anteriores</h2>
           <div className="card">
-            {history.map((q) => (
+            <input placeholder="Buscar en tus preguntas…" value={hq} onChange={(e) => setHq(e.target.value)} style={{ maxWidth: 360, marginBottom: 6 }} />
+            {history.filter((q) => !hq.trim() || q.question.toLowerCase().includes(hq.trim().toLowerCase())).map((q) => (
               <div key={q.id} className="row" style={{ justifyContent: "flex-start", gap: 8, padding: "2px 0" }}>
                 <button onClick={() => setThread([q])}>Ver</button>
                 <span>{q.question}</span>
@@ -154,6 +173,13 @@ export default function AskPage() {
 }
 
 function AnswerView({ q }: { q: Q }) {
+  const [saved, setSaved] = useState<string | null>(null);
+  async function save() {
+    try {
+      const r = await api<{ source_id: string; existing: boolean }>(`/api/queries/${q.id}/save-note`, { method: "POST" });
+      setSaved(r.source_id);
+    } catch { setSaved(""); }
+  }
   return (
     <div className="card" style={{ marginTop: 12 }}>
       <div className="muted" style={{ fontSize: "0.85rem" }}>
@@ -188,6 +214,9 @@ function AnswerView({ q }: { q: Q }) {
           <p className="muted" style={{ fontSize: "0.8rem" }}>
             {q.answer.fragments_sent} fragmentos consultados{q.answer.citations_dropped > 0 ? ` · ${q.answer.citations_dropped} cita(s) descartada(s) por no coincidir literalmente con la fuente` : ""}
           </p>
+          {saved ? <p className="ok">Guardada en Apuntes. <Link href={`/sources/${saved}`}>Abrir la nota</Link></p>
+            : saved === "" ? <p className="error">No se pudo guardar.</p>
+            : <button onClick={save}>Guardar en Apuntes</button>}
         </>
       )}
     </div>

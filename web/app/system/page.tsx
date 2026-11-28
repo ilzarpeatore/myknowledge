@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
+import { HEALTH_ADVICE, jobKind } from "@/lib/health";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
 
@@ -49,6 +50,11 @@ export default function SystemPage() {
                 <span className="badge" style={{ color: COLOR[c.status], borderColor: COLOR[c.status], minWidth: 70, textAlign: "center" }}>{MARK[c.status]}</span>
                 <strong style={{ minWidth: 180 }}>{c.label}</strong>
                 <span className="muted">{c.detail}</span>
+                {c.status !== "ok" && HEALTH_ADVICE[c.key] && (
+                  <div style={{ flexBasis: "100%", paddingLeft: 90, fontSize: "0.9rem" }}>
+                    {HEALTH_ADVICE[c.key].problem} <strong>Qué hacer:</strong> {HEALTH_ADVICE[c.key].todo}
+                  </div>
+                )}
               </div>
             ))}
             <p className="muted" style={{ fontSize: "0.85rem", marginBottom: 0 }}>
@@ -75,7 +81,7 @@ export default function SystemPage() {
             <table><tbody>
               {jobs.map((j) => (
                 <tr key={j.id}>
-                  <td>{j.kind}</td><td>{JOB_STATUS[j.status] ?? j.status}{j.status === "processing" ? ` ${Math.round(j.progress * 100)} %` : ""}</td>
+                  <td title={j.kind}>{jobKind(j.kind)}</td><td>{JOB_STATUS[j.status] ?? j.status}{j.status === "processing" ? ` ${Math.round(j.progress * 100)} %` : ""}</td>
                   <td className="muted">{new Date(j.created_at).toLocaleString("es-ES")}</td>
                   <td className="error" style={{ fontSize: "0.85rem", maxWidth: 420 }}>{j.last_error}</td>
                 </tr>

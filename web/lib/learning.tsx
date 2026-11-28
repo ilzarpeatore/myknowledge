@@ -1,4 +1,4 @@
-export type Progress = { lessons: number; completed: number; minutes: number; percent: number };
+export type Progress = { lessons: number; completed: number; minutes: number; percent: number; next_lesson?: { id: string; title: string } };
 export type Course = {
   id: string; title: string; status: string; program_id: string | null; program: string | null;
   teacher: string | null; description: string | null; url: string | null; progress: Progress;

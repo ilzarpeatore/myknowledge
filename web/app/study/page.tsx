@@ -7,9 +7,16 @@ import { Header } from "@/components/Header";
 import { api } from "@/lib/api";
 import { sourceHref, where } from "@/lib/knowledge";
 import { RATINGS, type CardT } from "@/lib/study";
+import { loadDisciplines, ordered, type Discipline } from "@/lib/disciplines";
 import { useMe } from "@/lib/useMe";
 
-type Summary = { due_now: number; due_tomorrow: number; active: number; proposed: number; reviewed_today: number };
+type Summary = { due_now: number; due_tomorrow: number; active: number; proposed: number; reviewed_today: number; forecast?: number[]; streak?: number };
+const DAY = ["hoy", "mañana"];
+const today = () => new Date().toISOString().slice(0, 10);
+const store = {  // per-browser study settings and today's count of new cards
+  get: (k: string, d: number) => { try { const v = localStorage.getItem(k); return v == null ? d : Number(v); } catch { return d; } },
+  set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)); } catch {} },
+};
 type Gap = { id: string; name: string; slug: string; reasons: string[]; kind?: string; claims?: number; sources?: number; cards?: number };
 type Report = { concepts: number; library_gaps: Gap[]; learning_gaps: Gap[]; not_studied: Gap[]; thresholds: Record<string, number> };
 
@@ -23,26 +30,51 @@ function Study() {
   const [proposed, setProposed] = useState<CardT[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const started = useRef(Date.now());
+  const [branches, setBranches] = useState<Discipline[]>([]);
+  const [branch, setBranch] = useState("");
+  const [newPerDay, setNewPerDay] = useState(20);
+  const [newDone, setNewDone] = useState(0);
+  useEffect(() => {
+    loadDisciplines().then(setBranches).catch(() => {});
+    setNewPerDay(store.get("kos.study.newPerDay", 20));
+    setNewDone(store.get(`kos.study.newDone.${today()}`, 0));
+  }, []);
 
   const load = useCallback(async () => {
     setSum(await api<Summary>("/api/study/summary"));
-    setQueue(await api<CardT[]>("/api/study/due?limit=50"));
+    setQueue(await api<CardT[]>(`/api/study/due?limit=200${branch ? `&discipline_id=${branch}` : ""}`));
     setProposed(await api<CardT[]>("/api/flashcards?status_filter=proposed"));
-  }, []);
+  }, [branch]);
   useEffect(() => { if (user) load().catch(() => {}); }, [user, load]);
   useEffect(() => {
     if (user && tab === "gaps") api<Report>(`/api/study/gaps${course ? `?course_id=${course}` : ""}`).then(setReport).catch(() => {});
   }, [user, tab, course]);
 
-  const card = queue[0];
+  // reviews first in due order; new cards (never reviewed) up to the daily limit
+  const newLeft = Math.max(0, newPerDay - newDone);
+  const session = (() => { let n = 0; return queue.filter((c) => c.reps > 0 || n++ < newLeft); })();
+  const card = session[0];
   useEffect(() => { setShown(false); started.current = Date.now(); }, [card?.id]);
 
   async function rate(r: number) {
     if (!card) return;
     await api(`/api/flashcards/${card.id}/review`, { method: "POST", body: JSON.stringify({ rating: r, duration_ms: Date.now() - started.current }) });
-    setQueue(queue.slice(1));
+    if (card.reps === 0) { const n = newDone + 1; setNewDone(n); store.set(`kos.study.newDone.${today()}`, n); }
+    setQueue(queue.filter((c) => c.id !== card.id));
     setSum(await api<Summary>("/api/study/summary"));
   }
+  // keyboard: space or enter shows the answer; 1-4 rate it
+  useEffect(() => {
+    if (tab !== "review" || !card) return;
+    const on = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
+      if (!shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); setShown(true); }
+      else if (shown && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); rate(Number(e.key)); }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  });  // eslint-disable-line react-hooks/exhaustive-deps
+
   async function decide(id: string, status: string) {
     await api(`/api/flashcards/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
     load();
@@ -55,7 +87,9 @@ function Study() {
       {sum && (
         <p className="muted">
           {sum.due_now} por repasar ahora · {sum.reviewed_today} repasadas hoy · {sum.active} tarjetas activas
+          {sum.streak ? ` · racha de ${sum.streak} día(s)` : ""}
           {sum.proposed > 0 && ` · ${sum.proposed} propuesta(s) de la IA por revisar`}
+          {sum.forecast && <><br />Próximos días: {sum.forecast.map((n, i) => `${DAY[i] ?? `+${i}`} ${n}`).join(" · ")}</>}
         </p>
       )}
       <div className="row" style={{ justifyContent: "flex-start", gap: 6 }}>
@@ -65,13 +99,28 @@ function Study() {
       </div>
 
       {tab === "review" && (
+        <div className="row" style={{ justifyContent: "flex-start", gap: 8, marginTop: 12 }}>
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} style={{ maxWidth: 260 }} aria-label="Qué repasar">
+            <option value="">Repasar todo</option>
+            {ordered(branches).map(({ d, depth }) => <option key={d.id} value={d.id}>{"\u00a0\u00a0".repeat(depth)}{d.name}</option>)}
+          </select>
+          <label className="muted" style={{ margin: 0 }}>Nuevas al día{" "}
+            <input type="number" min={0} max={500} value={newPerDay} style={{ width: 70 }}
+              onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); setNewPerDay(n); store.set("kos.study.newPerDay", n); }} />
+          </label>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>Teclado: espacio muestra la respuesta; 1-4 la puntúa.</span>
+        </div>
+      )}
+      {tab === "review" && (
         <div className="card" style={{ marginTop: 12, minHeight: 220 }}>
           {!card ? (
-            <p className="muted">No hay tarjetas pendientes. {sum && sum.due_tomorrow > 0 ? `Mañana tocarán ${sum.due_tomorrow}.` : "Crea tarjetas desde la ficha de un concepto."}</p>
+            <p className="muted">No hay tarjetas pendientes{branch ? " en esta rama" : ""}.{" "}
+              {queue.length > session.length ? `Hay ${queue.length - session.length} nueva(s) más: sube el límite de nuevas al día si quieres seguir. ` : ""}
+              {sum && sum.due_tomorrow > 0 ? `Mañana tocarán ${sum.due_tomorrow}.` : "Crea tarjetas desde la ficha de un concepto o desde tus subrayados."}</p>
           ) : (
             <>
               <div className="muted" style={{ fontSize: "0.85rem" }}>
-                <Link href={`/concepts/${card.entity.slug}`}>{card.entity.name}</Link> · {queue.length} pendiente(s)
+                <Link href={`/concepts/${card.entity.slug}`}>{card.entity.name}</Link> · quedan {session.length}{card.reps === 0 ? " · nueva" : ""}
               </div>
               <h2 style={{ marginTop: 6 }}>{card.front}</h2>
               {!shown ? (
@@ -83,7 +132,7 @@ function Study() {
                     <blockquote style={{ margin: "6px 0", paddingLeft: 10, borderLeft: "3px solid var(--border)" }}>
                       «{card.quote}»
                       <div className="muted" style={{ fontSize: "0.85rem" }}>
-                        <a href={sourceHref(card.reference)} target="_blank" rel="noopener">{card.reference.source_title}{where(card.reference)}</a>
+                        <a href={sourceHref({ ...card.reference, quote: card.quote })} target="_blank" rel="noopener">Ver en el documento: {card.reference.source_title}{where(card.reference)}</a>
                       </div>
                     </blockquote>
                   )}
