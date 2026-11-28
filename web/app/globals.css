@@ -94,3 +94,6 @@ h2[id] { scroll-margin-top: 12px; }
   padding: 6px 0; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
 .row-menu-items a, .row-menu-items button { text-align: left; padding: 6px 14px; border: 0; border-radius: 0; background: none; color: var(--fg); text-decoration: none; white-space: nowrap; }
 .row-menu-items a:hover, .row-menu-items button:hover { background: var(--border); }
+.sel-wrap { display: flex; gap: 8px; align-items: flex-start; }
+.sel-wrap > input[type="checkbox"] { margin-top: 18px; }
+.sel-wrap > .card, .sel-wrap > div { flex: 1; min-width: 0; }

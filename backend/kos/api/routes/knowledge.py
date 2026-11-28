@@ -589,7 +589,29 @@ async def list_tasks(
         .order_by(ReviewTask.created_at)
         .limit(500)
     )
-    return [ReviewTaskOut.model_validate(t, from_attributes=True) for t in rows]
+    out = [ReviewTaskOut.model_validate(t, from_attributes=True) for t in rows]
+    for o in out:  # what a proposed relationship says, to decide without opening it
+        if o.kind == "relationship" and (rid := o.payload.get("relationship_id")):
+            o.payload = {**o.payload, **(await _relationship_brief(db, rid))}
+    return out
+
+
+async def _relationship_brief(db, rid) -> dict[str, Any]:
+    try:
+        rel = await db.get(Relationship, uuid.UUID(str(rid)))
+    except ValueError:
+        return {}
+    if rel is None:
+        return {}
+    a, b = await db.get(Entity, rel.source_entity_id), await db.get(Entity, rel.target_entity_id)
+    rt = await db.get(RelationshipType, rel.type_key)
+    return {
+        "from": {"slug": a.slug, "name": a.canonical_name} if a else None,
+        "to": {"slug": b.slug, "name": b.canonical_name} if b else None,
+        "label": rt.label if rt else rel.type_key,
+        "description": rel.description,
+        "conditions": rel.conditions,
+    }
 
 
 async def _close_stale_contradictions(db) -> None:
@@ -750,9 +772,32 @@ async def get_claim(claim_id: uuid.UUID, db: DbDep, _: UserDep):
             .where(ClaimEntity.claim_id == claim_id)
         )
     ).all()
+    ev_rows = (
+        await db.execute(
+            select(Evidence, SourceSegment, SourceVersion, Source)
+            .join(SourceSegment, SourceSegment.id == Evidence.segment_id)
+            .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
+            .join(Source, Source.id == SourceVersion.source_id)
+            .where(Evidence.claim_id == claim_id)
+            .limit(3)
+        )
+    ).all()
     return {
         "id": str(c.id),
         "text": c.text,
         "claim_type": c.claim_type,
         "entities": [{"id": str(i), "slug": s, "name": n} for i, s, n in ents],
+        "provenance": await evidence_svc.provenance(db, c),
+        "evidence": [
+            {
+                "quote": ev.quote,
+                "segment_id": str(seg.id),
+                **location(seg, ev.quote_char_start),
+                "source_id": str(src.id),
+                "source_title": src.title,
+                "version_id": str(ver.id),
+                "mime": ver.mime,
+            }
+            for ev, seg, ver, src in ev_rows
+        ],
     }
