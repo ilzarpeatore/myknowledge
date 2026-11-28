@@ -177,3 +177,51 @@ async def link_source(source_id: uuid.UUID, body: SourcePublicationIn, db: DbDep
 @router.get("/evidence/audit")
 async def quote_audit(db: DbDep, _: UserDep):
     return await ev.audit_quotes(db)
+
+
+@router.get("/publications/{pub_id}/impact")
+async def publication_impact(pub_id: uuid.UUID, db: DbDep, _: UserDep):
+    """Who cites this study in your library (its bibliographic reference, by source)
+    and which claims of teachers or books it supports or contradicts (checks)."""
+    from sqlalchemy import func
+
+    from kos.models import Claim, ClaimCheck, Person, Reference, ReferenceMention, Source
+
+    pub = await db.get(Publication, pub_id)
+    if pub is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "estudio no encontrado")
+    cited = (
+        await db.execute(
+            select(Source.id, Source.title, func.count(ReferenceMention.id))
+            .join(ReferenceMention, ReferenceMention.source_id == Source.id)
+            .join(Reference, Reference.id == ReferenceMention.reference_id)
+            .where(Reference.publication_id == pub_id)
+            .group_by(Source.id, Source.title)
+            .order_by(func.count(ReferenceMention.id).desc())
+        )
+    ).all()
+    study_claims = select(Claim.id).where(Claim.publication_id == pub_id)
+    rows = (
+        await db.execute(
+            select(ClaimCheck, Claim)
+            .join(Claim, Claim.id == ClaimCheck.claim_id)
+            .where(ClaimCheck.study_claim_id.in_(study_claims), ClaimCheck.status != "rejected")
+            .order_by(ClaimCheck.verdict)
+        )
+    ).all()
+    checks = []
+    for ck, c in rows:
+        person = await db.get(Person, c.attributed_person_id) if c.attributed_person_id else None
+        checks.append(
+            {
+                "id": str(ck.id),
+                "verdict": ck.verdict,
+                "status": ck.status,
+                "claim": {"id": str(c.id), "text": c.text},
+                "person": {"id": str(person.id), "name": person.name} if person else None,
+            }
+        )
+    return {
+        "cited_in": [{"id": str(i), "title": t, "mentions": n} for i, t, n in cited],
+        "checks": checks,
+    }

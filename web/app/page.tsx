@@ -80,7 +80,7 @@ export default function Home() {
           {ov && ov.counts.open_reviews > 0 && <li><Link href="/review">Revisar {ov.counts.open_reviews} propuesta(s) pendientes</Link></li>}
           {ov?.in_progress.map((c) => (
             <li key={c.id}>
-              <Link href={`/learning/courses/${c.id}`}>Seguir con «{c.title}»</Link> <span className="muted">{c.progress.completed}/{c.progress.lessons} lecciones</span>
+              <Link href={c.progress.next_lesson ? `/learning/lessons/${c.progress.next_lesson.id}` : `/learning/courses/${c.id}`}>Seguir con «{c.title}»{c.progress.next_lesson ? `: ${c.progress.next_lesson.title}` : ""}</Link> <span className="muted">{c.progress.completed}/{c.progress.lessons} lecciones</span>
               <Bar percent={c.progress.percent} />
             </li>
           ))}

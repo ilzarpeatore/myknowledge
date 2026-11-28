@@ -80,7 +80,8 @@ export default function LearningPage() {
             <thead><tr><th>Curso</th><th>Formación</th><th>Estado</th><th>Progreso</th><th>Tiempo</th></tr></thead>
             <tbody>{courses.map((c) => (
               <tr key={c.id}>
-                <td><Link href={`/learning/courses/${c.id}`}>{c.title}</Link>{c.teacher && <div className="muted">{c.teacher}</div>}</td>
+                <td><Link href={`/learning/courses/${c.id}`}>{c.title}</Link>{c.teacher && <div className="muted">{c.teacher}</div>}
+                  {c.progress.next_lesson && c.status !== "completed" && <div style={{ fontSize: "0.85rem" }}><Link href={`/learning/lessons/${c.progress.next_lesson.id}`}>Continuar: {c.progress.next_lesson.title} →</Link></div>}</td>
                 <td>{c.program ?? "—"}</td>
                 <td>{STATUS[c.status]}</td>
                 <td style={{ minWidth: 120 }}>{c.progress.completed}/{c.progress.lessons}<Bar percent={c.progress.percent} /></td>
