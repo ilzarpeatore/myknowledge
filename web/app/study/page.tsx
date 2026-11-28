@@ -10,13 +10,8 @@ import { RATINGS, type CardT } from "@/lib/study";
 import { loadDisciplines, ordered, type Discipline } from "@/lib/disciplines";
 import { useMe } from "@/lib/useMe";
 
-type Summary = { due_now: number; due_tomorrow: number; active: number; proposed: number; reviewed_today: number; forecast?: number[]; streak?: number };
+type Summary = { due_now: number; due_tomorrow: number; active: number; proposed: number; reviewed_today: number; forecast?: number[]; streak?: number; new_today?: number; new_per_day?: number };
 const DAY = ["hoy", "mañana"];
-const today = () => new Date().toISOString().slice(0, 10);
-const store = {  // per-browser study settings and today's count of new cards
-  get: (k: string, d: number) => { try { const v = localStorage.getItem(k); return v == null ? d : Number(v); } catch { return d; } },
-  set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)); } catch {} },
-};
 type Gap = { id: string; name: string; slug: string; reasons: string[]; kind?: string; claims?: number; sources?: number; cards?: number };
 type Report = { concepts: number; library_gaps: Gap[]; learning_gaps: Gap[]; not_studied: Gap[]; thresholds: Record<string, number> };
 
@@ -32,13 +27,12 @@ function Study() {
   const started = useRef(Date.now());
   const [branches, setBranches] = useState<Discipline[]>([]);
   const [branch, setBranch] = useState("");
-  const [newPerDay, setNewPerDay] = useState(20);
-  const [newDone, setNewDone] = useState(0);
-  useEffect(() => {
-    loadDisciplines().then(setBranches).catch(() => {});
-    setNewPerDay(store.get("kos.study.newPerDay", 20));
-    setNewDone(store.get(`kos.study.newDone.${today()}`, 0));
-  }, []);
+  // the daily limit and today's count live on the server: the same on every device
+  const [newPerDay, setNewPerDay] = useState<number | null>(null);
+  const saveLimit = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { loadDisciplines().then(setBranches).catch(() => {}); }, []);
+  useEffect(() => { if (sum?.new_per_day != null && newPerDay === null) setNewPerDay(sum.new_per_day); }, [sum, newPerDay]);
+  const newDone = sum?.new_today ?? 0;
 
   const load = useCallback(async () => {
     setSum(await api<Summary>("/api/study/summary"));
@@ -51,7 +45,7 @@ function Study() {
   }, [user, tab, course]);
 
   // reviews first in due order; new cards (never reviewed) up to the daily limit
-  const newLeft = Math.max(0, newPerDay - newDone);
+  const newLeft = Math.max(0, (newPerDay ?? 20) - newDone);
   const session = (() => { let n = 0; return queue.filter((c) => c.reps > 0 || n++ < newLeft); })();
   const card = session[0];
   useEffect(() => { setShown(false); started.current = Date.now(); }, [card?.id]);
@@ -59,7 +53,6 @@ function Study() {
   async function rate(r: number) {
     if (!card) return;
     await api(`/api/flashcards/${card.id}/review`, { method: "POST", body: JSON.stringify({ rating: r, duration_ms: Date.now() - started.current }) });
-    if (card.reps === 0) { const n = newDone + 1; setNewDone(n); store.set(`kos.study.newDone.${today()}`, n); }
     setQueue(queue.filter((c) => c.id !== card.id));
     setSum(await api<Summary>("/api/study/summary"));
   }
@@ -105,9 +98,15 @@ function Study() {
             {ordered(branches).map(({ d, depth }) => <option key={d.id} value={d.id}>{"\u00a0\u00a0".repeat(depth)}{d.name}</option>)}
           </select>
           <label className="muted" style={{ margin: 0 }}>Nuevas al día{" "}
-            <input type="number" min={0} max={500} value={newPerDay} style={{ width: 70 }}
-              onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); setNewPerDay(n); store.set("kos.study.newPerDay", n); }} />
+            <input type="number" min={0} max={500} value={newPerDay ?? ""} style={{ width: 70 }}
+              onChange={(e) => {
+                const n = Math.min(500, Math.max(0, Number(e.target.value) || 0)); setNewPerDay(n);
+                if (saveLimit.current) clearTimeout(saveLimit.current);
+                saveLimit.current = setTimeout(() => api("/api/study/settings", { method: "PUT", body: JSON.stringify({ new_per_day: n }) }).catch(() => {}), 600);
+              }} />
           </label>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>{newDone} nueva(s) hoy.
+</span>
           <span className="muted" style={{ fontSize: "0.85rem" }}>Teclado: espacio muestra la respuesta; 1-4 la puntúa.</span>
         </div>
       )}

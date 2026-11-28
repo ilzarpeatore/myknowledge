@@ -220,6 +220,12 @@ function MyMarks({ list, texts, sourceId }: { list: Annotation[]; texts: Map<str
   );
 }
 
+/** The page count once the document is open (while loading it would read «de 0»). */
+function PageCount() {
+  const { isReady } = useDocument();
+  return isReady ? <InkPageCount /> : <span className="muted" style={{ fontSize: "0.85rem", padding: "0 6px" }}>cargando…</span>;
+}
+
 function Failure({ onFailed }: { onFailed?: () => void }) {
   const { status } = useDocument();
   const failed = "state" in status && status.state === "error";
@@ -254,7 +260,7 @@ export default function PdfViewerInner({ url, docKey, page, quote, jumpKey, heig
         </>}
         <InkPrevPage />
         <InkPageInput />
-        <InkPageCount />
+        <PageCount />
         <InkNextPage />
         <InkToolbarSeparator />
         <InkZoomOut />
