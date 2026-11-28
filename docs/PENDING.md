@@ -197,3 +197,18 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 🖥️ Probar el visor con PDFs reales grandes (libros de cientos de páginas) en el VPS y en móvil.
 - [ ] Inkbar es un proyecto muy joven (0.x): revisar cada versión nueva antes de actualizar.
 
+## Elegido por el usuario (2026-11-28)
+Para hacer:
+- [ ] Zotero / archivos .bib y RIS: importar la bibliografía con PDFs, autores, DOI y año (estudios, referencias y autores enlazados).
+- [ ] PubMed, Semantic Scholar y Unpaywall: buscar estudios desde la app, traer su ficha, descargar el PDF de acceso abierto y completar el DOI de las referencias.
+- [ ] Importar subrayados de Kindle / Readwise, y en la página de cada documento una sección con lo subrayado en él.
+- [ ] Ver Word, PowerPoint y EPUB dentro de la app; en las diapositivas, la cita muestra la diapositiva con su texto.
+- [ ] Mejorar la experiencia de cada página (quitar, añadir, mejorar; el diseño visual queda para más adelante).
+También en la lista del usuario:
+- [ ] Definiciones en lote (p. ej. conceptos de una rama sin definición), con coste antes de empezar.
+- [ ] Distinguir quién habla en las transcripciones.
+- [ ] Revisión de seguridad antes de exponerlo más a internet.
+- [ ] Interfaz en móvil.
+- [ ] Segundo proceso de trabajos para IA.
+No ahora (no descartado): exportar a Anki/Obsidian, captura rápida (Telegram/atajo), extensión del navegador, tarjetas con huecos, respuestas en streaming, copias fuera del VPS.
+
