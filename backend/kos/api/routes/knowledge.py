@@ -565,12 +565,24 @@ class ReviewTaskOut(BaseModel):
     created_at: datetime
 
 
+@router.get("/review-tasks/count")
+async def count_open_tasks(db: DbDep, _: UserDep):
+    """How many items wait in Revisión (for the menu badge)."""
+    await _close_stale_contradictions(db)
+    n = await db.scalar(
+        select(func.count()).select_from(ReviewTask).where(ReviewTask.status == "open")
+    )
+    return {"open": n or 0}
+
+
 @router.get("/review-tasks", response_model=list[ReviewTaskOut])
 async def list_tasks(
     db: DbDep,
     _: UserDep,
     status_filter: Literal["open", "accepted", "rejected", "dismissed"] = "open",
 ):
+    if status_filter == "open":
+        await _close_stale_contradictions(db)
     rows = await db.scalars(
         select(ReviewTask)
         .where(ReviewTask.status == status_filter)
@@ -578,6 +590,34 @@ async def list_tasks(
         .limit(500)
     )
     return [ReviewTaskOut.model_validate(t, from_attributes=True) for t in rows]
+
+
+async def _close_stale_contradictions(db) -> None:
+    """A contradiction goes with its claims (deleting a source can delete them): its
+    open review task is closed as dismissed instead of showing empty quotes."""
+    from datetime import UTC
+
+    from kos.models import Contradiction
+
+    open_ = (
+        await db.scalars(
+            select(ReviewTask).where(
+                ReviewTask.status == "open", ReviewTask.kind == "contradiction"
+            )
+        )
+    ).all()
+    changed = False
+    for t in open_:
+        cid = (t.payload or {}).get("contradiction_id")
+        try:
+            gone = cid is None or await db.get(Contradiction, uuid.UUID(str(cid))) is None
+        except ValueError:
+            gone = True
+        if gone:
+            t.status, t.resolved_at = "dismissed", datetime.now(UTC)
+            changed = True
+    if changed:
+        await db.commit()
 
 
 @router.post("/review-tasks/scan-duplicates")

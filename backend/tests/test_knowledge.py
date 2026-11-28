@@ -324,3 +324,39 @@ async def test_cited_sources_cannot_be_reprocessed(auth_client, segments):
 async def test_knowledge_endpoints_require_session(client):
     for path in ("/api/entities", "/api/review-tasks", "/api/knowledge/types"):
         assert (await client.get(path)).status_code == 401
+
+
+async def test_a_contradiction_whose_claim_went_leaves_revision(auth_client, db):
+    """Deleting a source can delete a claim, and its contradiction with it: the open
+    review task is closed instead of showing empty quotes."""
+    from kos.knowledge import compare
+    from kos.models import Claim
+
+    r = await auth_client.post("/api/sources", files={"file": ("PRUEBA c.md", TEXT.encode())})
+    assert r.status_code == 200
+    await run_jobs()
+    segs = (await db.scalars(select(SourceSegment).order_by(SourceSegment.ordinal))).all()
+    e = await entity(auth_client, "Fallo PRUEBA")
+    a = await ks.add_claim(
+        db,
+        text_="A",
+        claim_type="opinion",
+        entities=[(uuid.UUID(e["id"]), "subject")],
+        evidence=[(segs[0].id, segs[0].text.split()[0])],
+    )
+    b = await ks.add_claim(
+        db,
+        text_="B",
+        claim_type="opinion",
+        entities=[(uuid.UUID(e["id"]), "subject")],
+        evidence=[(segs[1].id, segs[1].text.split()[0])],
+    )
+    await compare.add_contradiction(db, a.id, b.id, analysis="opuestas", origin="ai")
+    await db.commit()
+    assert (await auth_client.get("/api/review-tasks/count")).json()["open"] >= 1
+    await db.delete(await db.get(Claim, a.id))
+    await db.commit()
+    assert (await auth_client.get("/api/review-tasks/count")).json()["open"] == 0
+    assert all(
+        t["kind"] != "contradiction" for t in (await auth_client.get("/api/review-tasks")).json()
+    )

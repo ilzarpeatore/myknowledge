@@ -19,7 +19,7 @@ export default function ReviewPage() {
   const user = useMe();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [claims, setClaims] = useState<Record<string, ClaimInfo>>({});
+  const [claims, setClaims] = useState<Record<string, ClaimInfo | null>>({});
   const [links, setLinks] = useState<LinkProposal[]>([]);
   const [dups, setDups] = useState<Dups | null>(null);
   const [rejected, setRejected] = useState<Rejected[] | null>(null);
@@ -31,7 +31,8 @@ export default function ReviewPage() {
     setDups(await api<Dups>("/api/concepts/duplicates"));
     setLinks(await api<LinkProposal[]>("/api/source-links?status=proposed"));
     const ids = ts.filter((t) => t.kind === "contradiction").flatMap((t) => [String(t.payload.claim_a_id), String(t.payload.claim_b_id)]);
-    const entries = await Promise.all([...new Set(ids)].map(async (i) => [i, await api<ClaimInfo>(`/api/claims/${i}`)] as const));
+    // one missing claim must not hide the others
+    const entries = await Promise.all([...new Set(ids)].map(async (i) => [i, await api<ClaimInfo>(`/api/claims/${i}`).catch(() => null)] as const));
     setClaims(Object.fromEntries(entries));
   }, []);
   useEffect(() => { if (user) load(); }, [user, load]);
@@ -126,7 +127,7 @@ export default function ReviewPage() {
             <strong>Posible contradicción (propuesta por IA)</strong>
             {[t.payload.claim_a_id, t.payload.claim_b_id].map((cid, i) => {
               const c = claims[String(cid)];
-              return <p key={i} style={{ margin: "6px 0" }}>{i === 1 && <span className="muted">frente a<br /></span>}«{c?.text ?? "…"}» {c?.entities.map((e) => <Link key={e.slug} className="badge" href={`/concepts/${e.slug}`}>{e.name}</Link>)}</p>;
+              return <p key={i} style={{ margin: "6px 0" }}>{i === 1 && <span className="muted">frente a<br /></span>}{c ? `«${c.text}»` : <em className="muted">(esta afirmación ya no existe)</em>} {c?.entities.map((e) => <Link key={e.slug} className="badge" href={`/concepts/${e.slug}`}>{e.name}</Link>)}</p>;
             })}
             {t.payload.analysis && <p className="muted">{String(t.payload.analysis)}</p>}
             <div className="row" style={{ justifyContent: "flex-start" }}>
