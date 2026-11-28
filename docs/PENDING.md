@@ -198,6 +198,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] Inkbar es un proyecto muy joven (0.x): revisar cada versión nueva antes de actualizar.
 
 ## Elegido por el usuario (2026-11-28)
+Nota (2026-11-28): todo lo de esta lista lo está haciendo otra sesión de Claude Code (aún no está en `main`). No duplicarlo desde esta sesión.
 Para hacer:
 - [ ] Zotero / archivos .bib y RIS: importar la bibliografía con PDFs, autores, DOI y año (estudios, referencias y autores enlazados).
 - [ ] PubMed, Semantic Scholar y Unpaywall: buscar estudios desde la app, traer su ficha, descargar el PDF de acceso abierto y completar el DOI de las referencias.
