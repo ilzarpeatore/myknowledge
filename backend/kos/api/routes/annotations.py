@@ -1,6 +1,13 @@
-"""The user's highlights and notes on PDFs (made in the in-app reader). They live here,
-never in the original file. The reader sends the whole list of a file version on each
-change (debounced): the list replaces what was stored."""
+"""The user's highlights and notes. They live here, never in the original file.
+
+Two kinds share this table. The ones made in the app's reader (``origin`` «reader»)
+belong to a file version: the reader sends the whole list of that version on each
+change (debounced) and the list replaces what was stored. The ones imported from an
+e-reader (Kindle, Readwise) have no position inside a file: they belong to the source
+and keep the location their device gave.
+
+Either kind can become a claim that cites the passage, or a study card: the quote is
+located in the source's fragments by its text."""
 
 import json
 import uuid
@@ -51,8 +58,12 @@ async def _version(db, source_id: uuid.UUID, version_id: uuid.UUID) -> SourceVer
 def _out(a: PdfAnnotation) -> dict[str, Any]:
     return {
         "id": a.ink_id,
+        "annotation_id": str(a.id),
         "type": a.type,
+        "origin": a.origin,
         "page": a.page + 1,
+        "location": a.location,
+        "highlighted_at": a.highlighted_at,
         "text": a.text,
         "comment": a.comment,
         "reply_to": a.reply_to,
@@ -151,14 +162,48 @@ async def list_annotations(
     _: UserDep,
     q: Annotated[str | None, Query(max_length=200)] = None,
     source_id: uuid.UUID | None = None,
+    origin: Annotated[str | None, Query(max_length=12)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
     """Your highlights and notes across the library (replies left out), newest first,
-    optionally matching ``q`` in the highlighted text or the comment."""
+    optionally matching ``q`` in the highlighted text or the comment. ``origin``
+    narrows them to the reader's own ones or to those imported from a device."""
+    return await listing(db, q=q, source_id=source_id, origin=origin, limit=limit, offset=offset)
+
+
+@router.get("/sources/{source_id}/highlights")
+async def source_highlights(
+    source_id: uuid.UUID,
+    db: DbDep,
+    _: UserDep,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    """What you have highlighted inside this document: the ones you made in the
+    reader (with their page) and the ones imported from your e-reader (with their
+    location), in reading order."""
+    if await db.get(Source, source_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "fuente no encontrada")
+    return await listing(db, q=q, source_id=source_id, limit=limit, offset=offset, order="position")
+
+
+async def listing(
+    db,
+    *,
+    q: str | None = None,
+    source_id: uuid.UUID | None = None,
+    origin: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    order: str = "recent",
+) -> dict[str, Any]:
     where = [PdfAnnotation.reply_to.is_(None)]
     if source_id:
         where.append(PdfAnnotation.source_id == source_id)
+    if origin:
+        where.append(PdfAnnotation.origin == origin)
     if q and q.strip():
         like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         where.append(
@@ -168,12 +213,17 @@ async def list_annotations(
             )
         )
     total = await db.scalar(select(func.count()).select_from(PdfAnnotation).where(*where))
+    order_by = (
+        [PdfAnnotation.page, PdfAnnotation.created_at]
+        if order == "position"
+        else [func.coalesce(PdfAnnotation.updated_at, PdfAnnotation.created_at).desc()]
+    )
     rows = (
         await db.execute(
             select(PdfAnnotation, Source.title)
             .join(Source, Source.id == PdfAnnotation.source_id)
             .where(*where)
-            .order_by(func.coalesce(PdfAnnotation.updated_at, PdfAnnotation.created_at).desc())
+            .order_by(*order_by)
             .limit(limit)
             .offset(offset)
         )
@@ -185,7 +235,7 @@ async def list_annotations(
             {
                 **_out(a),
                 "source_id": str(a.source_id),
-                "version_id": str(a.version_id),
+                "version_id": str(a.version_id) if a.version_id else None,
                 "source_title": title,
                 "concept": concepts.get(a.id),
             }
@@ -233,6 +283,14 @@ async def _annotation(db, version_id: uuid.UUID, ink_id: str) -> PdfAnnotation:
     return a
 
 
+async def _by_id(db, annotation_id: uuid.UUID) -> PdfAnnotation:
+    """A highlight by its own id: works for the reader's and for imported ones."""
+    a = await db.get(PdfAnnotation, annotation_id)
+    if a is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "subrayado no encontrado")
+    return a
+
+
 async def _entity(db, ref: EntityRef) -> Entity:
     """An existing concept by id, or by name: the one with that name or alias, or a
     new concept."""
@@ -258,20 +316,31 @@ async def _passage(db, a: PdfAnnotation) -> tuple[uuid.UUID, str]:
             status.HTTP_409_CONFLICT,
             "este subrayado no tiene texto (¿es una nota o una imagen?): no se puede citar",
         )
+    if a.version_id is not None:
+        where = [SourceSegment.source_version_id == a.version_id]
+    else:
+        # Imported from an e-reader: look in every file of the source (the book you
+        # also uploaded). Without a file there is nothing to cite.
+        versions = select(SourceVersion.id).where(SourceVersion.source_id == a.source_id)
+        where = [SourceSegment.source_version_id.in_(versions)]
     segs = (
         await db.scalars(
             select(SourceSegment)
-            .where(SourceSegment.source_version_id == a.version_id)
-            .order_by(SourceSegment.ordinal)
+            .where(*where)
+            .order_by(SourceSegment.source_version_id, SourceSegment.ordinal)
         )
     ).all()
     page = a.page + 1
-    near = [
-        s
-        for s in segs
-        if s.loc_page_start is None
-        or s.loc_page_start <= page <= (s.loc_page_end or s.loc_page_start)
-    ]
+    near = (
+        [
+            s
+            for s in segs
+            if s.loc_page_start is None
+            or s.loc_page_start <= page <= (s.loc_page_end or s.loc_page_start)
+        ]
+        if a.origin == "reader"
+        else []
+    )
     words = text.split()
     for candidate in (text, " ".join(words[:12]), " ".join(words[:6])):
         if candidate != text and len(candidate.split()) < 3:
@@ -303,10 +372,20 @@ class ToClaimIn(BaseModel):
 
 @router.post("/annotations/{version_id}/{ink_id}/claim", status_code=status.HTTP_201_CREATED)
 async def to_claim(version_id: uuid.UUID, ink_id: str, body: ToClaimIn, db: DbDep, _: UserDep):
+    """A claim that cites a highlight of the reader, by its file version and id."""
+    return await _make_claim(db, await _annotation(db, version_id, ink_id), body)
+
+
+@router.post("/highlights/{annotation_id}/claim", status_code=status.HTTP_201_CREATED)
+async def highlight_to_claim(annotation_id: uuid.UUID, body: ToClaimIn, db: DbDep, _: UserDep):
+    """The same, for any highlight (the reader's or one imported from an e-reader)."""
+    return await _make_claim(db, await _by_id(db, annotation_id), body)
+
+
+async def _make_claim(db, a: PdfAnnotation, body: ToClaimIn):
     """A claim about a concept that cites the highlighted passage. Written by the user,
     so it counts as reviewed. From a study, it is the study's; from a source with a
     single author, it is attributed to that person."""
-    a = await _annotation(db, version_id, ink_id)
     if a.claim_id and await db.get(Claim, a.claim_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "este subrayado ya es una afirmación")
     segment_id, quote = await _passage(db, a)
@@ -340,11 +419,21 @@ class ToCardIn(BaseModel):
 
 @router.post("/annotations/{version_id}/{ink_id}/card", status_code=status.HTTP_201_CREATED)
 async def to_card(version_id: uuid.UUID, ink_id: str, body: ToCardIn, db: DbDep, _: UserDep):
+    """A study card from a highlight of the reader, by its file version and id."""
+    return await _make_card(db, await _annotation(db, version_id, ink_id), body)
+
+
+@router.post("/highlights/{annotation_id}/card", status_code=status.HTTP_201_CREATED)
+async def highlight_to_card(annotation_id: uuid.UUID, body: ToCardIn, db: DbDep, _: UserDep):
+    """The same, for any highlight (the reader's or one imported from an e-reader)."""
+    return await _make_card(db, await _by_id(db, annotation_id), body)
+
+
+async def _make_card(db, a: PdfAnnotation, body: ToCardIn):
     """A study card on a concept whose answer is (or rests on) the highlighted passage,
     with the passage as its source. Active at once: the user wrote it."""
     from kos.study import cards
 
-    a = await _annotation(db, version_id, ink_id)
     if a.card_id and await db.get(Flashcard, a.card_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "este subrayado ya es una tarjeta")
     segment_id, quote = await _passage(db, a)

@@ -310,13 +310,28 @@ class SourceAuthor(Base):
 
 
 class PdfAnnotation(Base):
-    """The user's highlights and notes on a PDF, made in the reader. They are kept here,
-    never written into the original file. ``data`` is the viewer's own annotation object
-    (Inkbar), stored as it comes; ``text`` is the text that was selected when it was
-    made, for lists and search."""
+    """A highlight or note of the user's, on a document or imported from an e-reader.
+
+    They are kept here, never written into the original file. ``data`` is the viewer's
+    own annotation object (Inkbar for PDFs, char offsets for the text reader), stored
+    as it comes; ``text`` is the text that was selected, for lists and search.
+
+    ``origin`` says where it comes from: ``reader`` (made in the app, with its file
+    version and page) or ``kindle``/``readwise`` (imported, no position inside a file:
+    ``location`` keeps the one the device gave and ``version_id`` is empty).
+    """
 
     __tablename__ = "pdf_annotations"
-    __table_args__ = (UniqueConstraint("version_id", "ink_id"),)
+    __table_args__ = (
+        UniqueConstraint("version_id", "ink_id"),
+        Index(
+            "uq_pdf_annotations_external",
+            "source_id",
+            "external_key",
+            unique=True,
+            postgresql_where="external_key IS NOT NULL",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     source_id: Mapped[uuid.UUID] = mapped_column(
@@ -325,14 +340,22 @@ class PdfAnnotation(Base):
         nullable=False,
         index=True,
     )
-    version_id: Mapped[uuid.UUID] = mapped_column(
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("source_versions.id", ondelete="CASCADE"),
-        nullable=False,
     )
     ink_id: Mapped[str] = mapped_column(String(80), nullable=False)
     type: Mapped[str] = mapped_column(String(30), nullable=False)
     page: Mapped[int] = mapped_column(Integer, nullable=False)  # 0-based, as the viewer
+    # reader | kindle | readwise
+    origin: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="reader", server_default="reader"
+    )
+    # Imported ones: the e-reader's own location («Posición 1234-1240», «p. 57»).
+    location: Mapped[str | None] = mapped_column(Text)
+    highlighted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Stable identity of an imported highlight, so re-importing never duplicates it.
+    external_key: Mapped[str | None] = mapped_column(String(120))
     text: Mapped[str | None] = mapped_column(Text)
     comment: Mapped[str | None] = mapped_column(Text)
     reply_to: Mapped[str | None] = mapped_column(String(80))

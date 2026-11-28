@@ -193,6 +193,18 @@ class Publication(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PublicationAuthor(Base):
+    """Who wrote a study, in order. They are people of the Autores library, so a study
+    and the sources of that author lead to each other. ``Publication.authors_text``
+    keeps the full list as the registry wrote it."""
+
+    __tablename__ = "publication_authors"
+
+    publication_id: Mapped[uuid.UUID] = _fk("publications.id", "CASCADE", primary_key=True)
+    person_id: Mapped[uuid.UUID] = _fk("persons.id", "CASCADE", primary_key=True, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 CLAIM_TYPES = (
     "definition",
     "reported_fact",

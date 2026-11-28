@@ -20,6 +20,7 @@ from kos.models.knowledge import (
     KnowledgeExtraction,
     Person,
     Publication,
+    PublicationAuthor,
     Relationship,
     RelationshipEvidence,
     RelationshipType,
@@ -65,6 +66,7 @@ from kos.models.study import (
 )
 
 __all__ = [
+    "PublicationAuthor",
     "EntityDefinition",
     "PdfAnnotation",
     "SourceAuthor",

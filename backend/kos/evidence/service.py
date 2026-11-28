@@ -212,7 +212,10 @@ async def summary(db: AsyncSession, pub: Publication) -> dict[str, Any]:
     sources = (
         await db.execute(select(Source.id, Source.title).where(Source.publication_id == pub.id))
     ).all()
+    from kos.references.bibimport import study_authors
+
     return {
+        "authors": await study_authors(db, pub.id),
         "id": str(pub.id),
         **{k: getattr(pub, k) for k in BIBLIO_FIELDS + METHOD_FIELDS},
         "methodological_quality": pub.methodological_quality,

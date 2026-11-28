@@ -14,6 +14,7 @@ from kos.api.routes import (
     evidence,
     extraction,
     graph,
+    imports,
     knowledge,
     learning,
     lessons,
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(chapters.router)
     app.include_router(lessons.router)
     app.include_router(concepts.router)
+    app.include_router(imports.router)
     app.mount("/api/mcp", mcp_app)
     return app
 
