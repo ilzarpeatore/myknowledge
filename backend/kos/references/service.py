@@ -509,10 +509,12 @@ async def fill_dois(ctx: JobContext) -> dict[str, Any]:
     everything else is left alone for the user to complete by hand."""
     import asyncio
 
+    from kos.app_settings import use_contact
     from kos.evidence import registries
 
     limit = int(ctx.payload.get("limit") or FILL_DOIS_MAX)
     async with ctx.sessionmaker() as db:
+        await use_contact(db)  # the same address the web sends, for Crossref's polite pool
         rows = (
             await db.scalars(
                 select(Reference)

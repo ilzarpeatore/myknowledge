@@ -106,16 +106,13 @@ class Settings(BaseSettings):
     semantic_scholar_api_key: str | None = None
     registry_timeout_seconds: float = 20.0
     # Open-access copies by DOI (Unpaywall). Their API requires a contact address:
-    # with none, the «descargar el PDF» button stays off and nothing is sent. It
-    # defaults to KOS_CROSSREF_MAILTO, which you set yourself.
+    # with none, the «descargar el PDF» button stays off and nothing is sent. Setting
+    # it here (or in KOS_CROSSREF_MAILTO) takes precedence over the one the «IA» page
+    # saves; leave both empty to set it from the web instead.
     unpaywall_base_url: str = "https://api.unpaywall.org"
     unpaywall_email: str | None = None
     # Largest open-access PDF downloaded from a registry (MB).
     oa_download_max_mb: int = Field(default=80, ge=1)
-
-    @property
-    def unpaywall_contact(self) -> str | None:
-        return self.unpaywall_email or self.crossref_mailto
 
     # Spaced repetition (FSRS): target probability of remembering a card when it is due.
     study_desired_retention: float = Field(default=0.9, ge=0.7, le=0.99)

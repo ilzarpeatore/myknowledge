@@ -72,7 +72,9 @@ services:
   worker-ai:
     <<: *backend
     command: ["kos", "worker", "--lanes", "ai"]
-    mem_limit: ${KOS_WORKER_AI_MEM_LIMIT:-512m}
+    # A cap, not a reservation: it only uses this much while it embeds a search
+    # for a definition or an extraction (~0,5 GB); at rest it is a few tens of MB.
+    mem_limit: ${KOS_WORKER_AI_MEM_LIMIT:-1g}
     depends_on:
       migrate:
         condition: service_completed_successfully

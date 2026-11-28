@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from kos.api.deps import DbDep, UserDep
+from kos.api.deps import ContactDep, DbDep, UserDep
 from kos.evidence import service as ev
 from kos.evidence.doi import DOIError
 from kos.models import Reference, Source
@@ -88,7 +88,7 @@ async def link_publication(ref_id: uuid.UUID, body: LinkIn, db: DbDep, _: UserDe
 
 
 @router.post("/references/{ref_id}/publication", status_code=status.HTTP_201_CREATED)
-async def create_publication(ref_id: uuid.UUID, db: DbDep, _: UserDep):
+async def create_publication(ref_id: uuid.UUID, db: DbDep, _: UserDep, _c: ContactDep):
     """Add it to Estudios (Crossref when it has a DOI) and link it."""
     ref = await _get(db, ref_id)
     try:

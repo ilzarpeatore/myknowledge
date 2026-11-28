@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ContactMissing } from "@/components/ContactEmail";
 import { api, ApiError } from "@/lib/api";
 import type { OpenAccess } from "@/lib/evidence";
 
@@ -69,6 +70,7 @@ export function OpenAccessPdf({
           Se consulta Unpaywall enviando solo el DOI.
         </span>
       </div>
+      <ContactMissing what="Unpaywall" />
       {oa && (
         <p className="muted" style={{ marginBottom: 0, fontSize: "0.9rem" }}>
           {oa.is_oa ? (

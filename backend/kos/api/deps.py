@@ -21,3 +21,15 @@ async def current_user(request: Request, db: DbDep, settings: SettingsDep) -> Us
 
 
 UserDep = Annotated[User, Depends(current_user)]
+
+
+async def with_contact(db: DbDep) -> str | None:
+    """Resolve, once per request, the contact address sent to Crossref, PubMed and
+    Unpaywall (the server's .env wins over the one saved from the web), and leave it
+    where those clients read it."""
+    from kos.app_settings import use_contact
+
+    return await use_contact(db)
+
+
+ContactDep = Annotated[str | None, Depends(with_contact)]

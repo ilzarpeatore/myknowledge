@@ -128,11 +128,13 @@ async def _get(client: httpx.AsyncClient, path: str, params: dict[str, Any], who
 
 
 def _pubmed_params(s) -> dict[str, Any]:
+    from kos.app_settings import contact_now
+
     params: dict[str, Any] = {"db": "pubmed", "retmode": "json", "tool": "KnowledgeOS"}
     if s.pubmed_api_key:
         params["api_key"] = s.pubmed_api_key
-    if s.crossref_mailto:  # NCBI asks for a contact for heavy use; only if you set it
-        params["email"] = s.crossref_mailto
+    if contact := contact_now():  # NCBI asks for a contact for heavy use; only if you set one
+        params["email"] = contact
     return params
 
 
@@ -350,13 +352,17 @@ def parse_unpaywall(data: dict[str, Any]) -> OpenAccess:
 
 
 async def open_access(doi: str) -> OpenAccess:
-    """Ask Unpaywall for a free legal copy of a DOI. Only the DOI is sent."""
+    """Ask Unpaywall for a free legal copy of a DOI. Only the DOI and the contact
+    address you configured are sent."""
+    from kos.app_settings import contact_now
+
     s = get_settings()
-    contact = s.unpaywall_contact
+    contact = contact_now()
     if not contact:
         raise NotConfigured(
-            "Unpaywall necesita una dirección de contacto: pon KOS_UNPAYWALL_EMAIL"
-            " (o KOS_CROSSREF_MAILTO) en el .env del servidor"
+            "Unpaywall necesita una dirección de contacto para responder: ponla en la"
+            " página IA, en «Buscadores de estudios» (o en el .env del servidor,"
+            " KOS_CROSSREF_MAILTO)"
         )
     doi = normalize_doi(doi)
     async with _client(s.unpaywall_base_url, s.registry_timeout_seconds) as client:
@@ -413,8 +419,10 @@ async def find_doi(
     }
     if year:
         params["filter"] = f"from-pub-date:{year - 1}-01-01,until-pub-date:{year + 1}-12-31"
-    if s.crossref_mailto:
-        params["mailto"] = s.crossref_mailto
+    from kos.app_settings import contact_now
+
+    if contact := contact_now():
+        params["mailto"] = contact
     async with _client(s.crossref_base_url, s.crossref_timeout_seconds) as client:
         data = await _get(client, "/works", params, "Crossref")
     items = ((data or {}).get("message") or {}).get("items") or []

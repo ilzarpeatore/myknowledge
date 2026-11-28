@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ContactMissing } from "@/components/ContactEmail";
 import { api, ApiError } from "@/lib/api";
 
 type Result = {
@@ -110,9 +111,10 @@ export function StudySearch({ onAdded }: { onAdded?: () => void }) {
         Descargar el PDF cuando sea de acceso abierto
       </label>
       <p className="muted" style={{ fontSize: "0.85rem" }}>
-        Se envían solo las palabras que escribes. El PDF se busca con Unpaywall (necesita una
-        dirección de contacto en el servidor) o con el enlace que da el buscador.
+        Se envían solo las palabras que escribes. El PDF se busca con Unpaywall o con el
+        enlace que da el buscador.
       </p>
+      <ContactMissing what="Buscar la copia gratuita con Unpaywall" />
       {msg && (
         <p className={msg.ok ? "ok" : "error"}>
           {msg.text}{" "}

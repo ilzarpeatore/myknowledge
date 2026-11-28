@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
-from kos.api.deps import DbDep, UserDep
+from kos.api.deps import ContactDep, DbDep, UserDep
 from kos.evidence import doi as doi_mod
 from kos.evidence import service as ev
 from kos.library import service as library
@@ -62,7 +62,7 @@ class DOIIn(BaseModel):
 
 
 @router.post("/publications/lookup")
-async def lookup(body: DOIIn, db: DbDep, _: UserDep):
+async def lookup(body: DOIIn, db: DbDep, _: UserDep, _c: ContactDep):
     """Preview Crossref metadata for a DOI without saving anything."""
     try:
         doi = doi_mod.normalize_doi(body.doi)
@@ -74,7 +74,7 @@ async def lookup(body: DOIIn, db: DbDep, _: UserDep):
 
 
 @router.post("/publications/from-doi", status_code=status.HTTP_201_CREATED)
-async def create_from_doi(body: DOIIn, db: DbDep, _: UserDep):
+async def create_from_doi(body: DOIIn, db: DbDep, _: UserDep, _c: ContactDep):
     try:
         pub = await ev.create_from_doi(db, body.doi)
     except (doi_mod.DOIError, ev.EvidenceError) as exc:

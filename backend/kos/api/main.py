@@ -29,6 +29,9 @@ from kos.api.routes import (
     system,
     tokens,
 )
+from kos.api.routes import (
+    settings as settings_routes,
+)
 from kos.config import get_settings
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -102,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(lessons.router)
     app.include_router(concepts.router)
     app.include_router(imports.router)
+    app.include_router(settings_routes.router)
     app.mount("/api/mcp", mcp_app)
     return app
 

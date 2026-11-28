@@ -103,6 +103,18 @@ class AIBudget(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AppSetting(Base):
+    """A setting the user changes from the web instead of editing the server's .env
+    (today: the contact address Crossref, PubMed and Unpaywall ask for). Not a secret:
+    stored as plain text and shown back in the page. The .env always wins."""
+
+    __tablename__ = "app_settings"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class QueryRecord(Base):
     """A question asked in the AI workspace, its scope, what was retrieved and the
     validated answer. Kept as history; every answer links to its ai_run."""

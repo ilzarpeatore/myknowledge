@@ -1,4 +1,13 @@
-from kos.models.ai import AIBudget, AIModel, AIRun, AITaskRoute, AppSecret, Prompt, QueryRecord
+from kos.models.ai import (
+    AIBudget,
+    AIModel,
+    AIRun,
+    AITaskRoute,
+    AppSecret,
+    AppSetting,
+    Prompt,
+    QueryRecord,
+)
 from kos.models.analysis import ClaimCheck, ClaimEmbedding, Reference, ReferenceMention
 from kos.models.audit import AuditLog
 from kos.models.auth import ApiToken, LoginAttempt, User, UserSession
@@ -67,6 +76,7 @@ from kos.models.study import (
 )
 
 __all__ = [
+    "AppSetting",
     "SourceSpeaker",
     "PublicationAuthor",
     "EntityDefinition",

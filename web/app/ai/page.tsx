@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { AnthropicKey } from "@/components/AnthropicKey";
+import { ContactEmail } from "@/components/ContactEmail";
 import { McpTokens } from "@/components/McpTokens";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
@@ -79,6 +80,11 @@ export default function AiPage() {
         <p className="muted" style={{ marginBottom: 0 }}>
           Antes de cada llamada se comprueba el gasto más el peor caso estimado; si supera el límite, la llamada no se hace.
         </p>
+      </div>
+
+      <h2 id="contacto">Buscadores de estudios</h2>
+      <div className="card">
+        <ContactEmail />
       </div>
 
       <h2>Modelo por tarea</h2>

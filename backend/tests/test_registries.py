@@ -231,7 +231,7 @@ async def test_without_a_contact_address_unpaywall_is_not_used(
         )
     ).json()
     r = await auth_client.get(f"/api/publications/{imported['publication_id']}/open-access")
-    assert r.status_code == 409 and "KOS_UNPAYWALL_EMAIL" in r.json()["detail"]
+    assert r.status_code == 409 and "página IA" in r.json()["detail"]
     assert not [c for c in registries if c.url.host == "api.unpaywall.org"]
 
 
@@ -341,3 +341,71 @@ async def test_searching_registries_needs_a_session(client):
     assert (
         await client.post("/api/registries/import", json={"source": "pubmed", "external_id": "1"})
     ).status_code == 401
+
+
+# ---- the contact address, set from the web instead of the server's .env ---------------
+
+
+async def test_the_contact_address_is_set_from_the_web_and_only_goes_to_the_registries(
+    auth_client, registries, monkeypatch
+):
+    """Nothing to configure on the server: Unpaywall works once you type an address."""
+    monkeypatch.delenv("KOS_UNPAYWALL_EMAIL", raising=False)
+    monkeypatch.setenv("KOS_CROSSREF_MAILTO", "")
+    from kos.config import get_settings
+
+    get_settings.cache_clear()
+
+    before = (await auth_client.get("/api/settings/contact")).json()
+    assert before == {"email": None, "source": None, "editable": True, "updated_at": None}
+
+    imported = (
+        await auth_client.post(
+            "/api/registries/import", json={"source": "pubmed", "external_id": "28834797"}
+        )
+    ).json()
+    pub = imported["publication_id"]
+    # without an address Unpaywall is not called at all
+    r = await auth_client.get(f"/api/publications/{pub}/open-access")
+    assert r.status_code == 409 and "página IA" in r.json()["detail"]
+    assert not [c for c in registries if c.url.host == "api.unpaywall.org"]
+
+    bad = await auth_client.put("/api/settings/contact", json={"email": "no-es-un-correo"})
+    assert bad.status_code == 400
+
+    saved = await auth_client.put("/api/settings/contact", json={"email": " ana@example.org "})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["email"] == "ana@example.org" and saved.json()["source"] == "app"
+
+    r = await auth_client.get(f"/api/publications/{pub}/open-access")
+    assert r.status_code == 200, r.text
+    asked = [c for c in registries if c.url.host == "api.unpaywall.org"]
+    assert asked and asked[-1].url.params["email"] == "ana@example.org"
+    # and the same address reaches PubMed and Crossref, nobody else
+    await auth_client.get("/api/registries/search?q=resistance training")
+    pubmed = [c for c in registries if c.url.path.endswith("/esearch.fcgi")][-1]
+    assert pubmed.url.params["email"] == "ana@example.org"
+    assert {c.url.host for c in registries} <= {
+        "eutils.ncbi.nlm.nih.gov",
+        "api.semanticscholar.org",
+        "api.unpaywall.org",
+        "api.crossref.org",
+    }
+
+    removed = await auth_client.delete("/api/settings/contact")
+    assert removed.json()["email"] is None
+    assert (await auth_client.get(f"/api/publications/{pub}/open-access")).status_code == 409
+
+
+async def test_an_address_in_the_server_env_wins_and_cannot_be_changed_from_the_web(
+    auth_client, registries
+):
+    out = (await auth_client.get("/api/settings/contact")).json()
+    assert out == {
+        "email": "contacto@example.org",
+        "source": "environment",
+        "editable": False,
+        "updated_at": None,
+    }
+    r = await auth_client.put("/api/settings/contact", json={"email": "otra@example.org"})
+    assert r.status_code == 400 and "KOS_CROSSREF_MAILTO" in r.json()["detail"]

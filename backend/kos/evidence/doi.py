@@ -104,9 +104,12 @@ def parse_work(message: dict[str, Any]) -> WorkMetadata:
 
 
 async def fetch(doi: str, transport: httpx.AsyncBaseTransport | None = None) -> WorkMetadata:
+    from kos.app_settings import contact_now
+
     s = get_settings()
     doi = normalize_doi(doi)
-    params = {"mailto": s.crossref_mailto} if s.crossref_mailto else None
+    contact = contact_now()
+    params = {"mailto": contact} if contact else None
     try:
         async with httpx.AsyncClient(
             base_url=s.crossref_base_url,

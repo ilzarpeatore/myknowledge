@@ -8,10 +8,10 @@ becomes a study. Methodological quality always starts as «no evaluada».
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from kos.api.deps import DbDep, SettingsDep, UserDep
+from kos.api.deps import DbDep, SettingsDep, UserDep, with_contact
 from kos.evidence import intake
 from kos.evidence import registries as reg
 from kos.evidence import service as ev
@@ -19,7 +19,8 @@ from kos.library.blobstore import get_store
 from kos.models import Publication
 from kos.references import service as refs
 
-router = APIRouter(prefix="/api", tags=["registries"])
+# Every route here may call a registry: the contact address is resolved first.
+router = APIRouter(prefix="/api", tags=["registries"], dependencies=[Depends(with_contact)])
 
 Source_ = Literal["pubmed", "semantic_scholar"]
 

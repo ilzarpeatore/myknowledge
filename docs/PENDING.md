@@ -83,7 +83,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [x] 2026-11-26 Filtro «estudios / profesores / otras» en cada concepto.
 - [x] 2026-11-26 Contradicciones con contexto (ficha del estudio y contexto de cada afirmación).
 - [ ] 🖥️ El VPS necesita salida HTTPS a `api.crossref.org` para añadir estudios por DOI (sin ella, se añaden a mano).
-- [ ] 👤 Opcional: `KOS_CROSSREF_MAILTO` con un correo de contacto para el acceso preferente de Crossref (hoy no se envía ninguno).
+- [x] 2026-11-28 El correo de contacto de Crossref ya no necesita el `.env`: se pone en IA → Buscadores de estudios y vale para Crossref, PubMed y Unpaywall.
 - [ ] 🔑📄 Probar con artículos reales: extracción de un PDF de estudio y análisis de contradicciones estudio vs. profesor.
 - [ ] Extraer la ficha metodológica (diseño, población, muestra…) del propio PDF con IA como propuesta revisable (hoy se rellena a mano).
 - [ ] Un mismo documento con varios estudios (p. ej. una revisión): hoy una fuente se vincula a un solo estudio.
@@ -215,6 +215,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 👤 Probar con tu exportación real de Zotero (colección con archivos): comprobar nombres con acentos, registros sin DOI y cuántos PDF llegan.
 - [ ] 👤📄 Probar `My Clippings.txt` de tu Kindle: el emparejamiento por título puede fallar si el título del libro electrónico no es el del PDF que tienes subido (entonces elige la fuente a mano en la página de importación).
 - [ ] 🖥️ El VPS necesita salida HTTPS a `eutils.ncbi.nlm.nih.gov`, `api.semanticscholar.org`, `api.unpaywall.org` y al servidor que aloje cada PDF de acceso abierto.
-- [ ] 👤 Unpaywall exige una dirección de contacto: sin `KOS_UNPAYWALL_EMAIL` (o `KOS_CROSSREF_MAILTO`) el botón de descargar el PDF queda apagado y no se envía nada.
+- [x] 2026-11-28 La dirección de contacto que piden Crossref, PubMed y Unpaywall se pone **desde la web** (IA → Buscadores de estudios; migración 0036, tabla `app_settings`), así no hay que editar el `.env` del VPS ni reiniciar. Si el `.env` ya trae una, manda esa y la página lo dice.
+- [ ] 👤 Escribir ahí tu dirección de contacto la primera vez: sin ella el botón de descargar el PDF de acceso abierto queda apagado (no se envía nada).
 - [ ] La API de Zotero (usuario y clave) no se usa: la exportación a `.bib`/`.ris`/`.zip` ya trae todo y no necesita credenciales. Si alguna vez quieres sincronización continua, habría que añadirla.
 - [ ] Sin el DOI, dos ediciones del mismo libro con el mismo título y año se consideran el mismo estudio.
