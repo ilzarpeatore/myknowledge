@@ -2,6 +2,16 @@
 
 Tu base de conocimiento personal sobre entrenamiento: guardas tus cursos, libros, estudios y clases; la aplicación los convierte en texto que se puede citar, organiza los conceptos y te ayuda a estudiarlos. **Todo lo que afirma remite a la fuente exacta** (página, diapositiva o minuto) y lo que propone la IA no cuenta como conocimiento hasta que tú lo revisas.
 
+## 0. Moverse por la aplicación
+- **Menú:** Inicio · **Biblioteca** (fuentes, subrayados, estudios, referencias, autores) · **Conocimiento** (conceptos, familias, árbol, grafo, análisis) · **Aprender** (cursos y lecciones, estudiar tarjetas) · Buscar · Preguntar · **Revisión** (con el número de pendientes) · **Ajustes** (IA y conexión con Claude, sistema).
+- **Inicio:** qué te toca hoy (tarjetas, propuestas por revisar, la siguiente lección de cada curso en curso) y las últimas fuentes. Si algo del sistema falla, un aviso dice qué pasa en palabras claras; «Qué hacer» lleva a Sistema, donde cada problema explica cómo arreglarlo.
+- **Biblioteca:** «+ Añadir contenido» se despliega para subir; la lista se ordena por fecha, título o autor y dice si cada fuente tiene conocimiento extraído. Marca varias para archivarlas o añadirles sección o rama; el resto de acciones está en el menú «⋯» de cada fila. El título abre la página de la fuente: resumen, índice, lectura, **subrayados de este documento**, capítulos, de qué trata, qué aporta, relacionadas y, al final, la gestión. «Editar» cambia título, autores, secciones y ramas.
+- **Ficha de un concepto:** resumen arriba e índice (definición, afirmaciones, consenso, comparar, relaciones, tarjetas…). «+ Añadir afirmación» busca el fragmento ahí mismo.
+- **Revisión:** pestañas por tipo con su número; marca varias para descartarlas (o aceptar relaciones y enlaces) de una vez. Las contradicciones muestran las dos afirmaciones con quién lo dice y su cita.
+- **Estudiar:** elige qué repasar (todo o una rama), cuántas tarjetas nuevas al día, y usa el teclado (espacio muestra la respuesta; 1-4 la puntúa). Ves tu racha y cuántas tocan los próximos días; «Ver en el documento» abre la cita.
+- **Buscar:** filtros por sección, rama, tipo y autor; tus subrayados que coinciden salen arriba; «+ Crear afirmación» en un resultado: seleccionas la frase exacta y eliges (o escribes) el concepto.
+- **Preguntar:** ideas de preguntas, buscador en tus preguntas anteriores y «Guardar en Apuntes» para quedarte una respuesta con sus citas.
+
 ## 1. El flujo de trabajo, de un vistazo
 1. **Biblioteca:** sube tus materiales.
 2. **Aprendizaje:** organízalos en formaciones, cursos, módulos y lecciones.
