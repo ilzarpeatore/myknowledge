@@ -16,7 +16,7 @@ type Run = {
 };
 type Overview = {
   credentials_configured: boolean; month: string; spent_usd: string; limit_usd: string;
-  models: Model[]; routes: Route[]; recent_runs: Run[];
+  models: Model[]; routes: Route[]; recent_runs: Run[]; by_task?: { task: string; calls: number; cost_usd: number }[];
 };
 
 const TASKS: Record<string, string> = {
@@ -81,8 +81,20 @@ export default function AiPage() {
         </p>
       </div>
 
-      <h2>Modelo por tarea</h2>
-      <div className="card table-wrap">
+      {(ov.by_task ?? []).length > 0 && (<>
+        <h2>Gasto de este mes por tarea</h2>
+        <div className="card table-wrap">
+          <table><tbody>
+            {ov.by_task!.map((b) => (
+              <tr key={b.task}><td>{TASKS[b.task] ?? b.task}</td><td>{b.calls} llamada(s)</td><td>{usd(b.cost_usd)}</td></tr>
+            ))}
+          </tbody></table>
+        </div>
+      </>)}
+
+      <details style={{ marginTop: 16 }}>
+      <summary><strong>Avanzado: modelo por tarea</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(qué modelo hace cada trabajo; casi nunca hace falta tocarlo)</span></summary>
+      <div className="card table-wrap" style={{ marginTop: 8 }}>
         <table>
           <thead><tr><th>Tarea</th><th>Modelo</th><th>Esfuerzo</th><th>Máx. tokens</th><th></th></tr></thead>
           <tbody>
@@ -111,6 +123,7 @@ export default function AiPage() {
           Precios de lista por millón de tokens (entrada / salida), actualizados a {ov.models[0]?.prices_as_of ?? "—"}.
         </p>
       </div>
+      </details>
 
       <h2>Últimas llamadas</h2>
       <div className="card table-wrap">
