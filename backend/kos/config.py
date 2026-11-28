@@ -97,6 +97,26 @@ class Settings(BaseSettings):
     crossref_mailto: str | None = None
     crossref_timeout_seconds: float = 15.0
 
+    # Searching studies outside the library: PubMed (NCBI E-utilities) and Semantic
+    # Scholar. Only the words you type are sent. An NCBI key (free) raises the rate
+    # limit from 3 to 10 requests per second; a Semantic Scholar key is optional too.
+    pubmed_base_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+    pubmed_api_key: str | None = None
+    semantic_scholar_base_url: str = "https://api.semanticscholar.org"
+    semantic_scholar_api_key: str | None = None
+    registry_timeout_seconds: float = 20.0
+    # Open-access copies by DOI (Unpaywall). Their API requires a contact address:
+    # with none, the «descargar el PDF» button stays off and nothing is sent. It
+    # defaults to KOS_CROSSREF_MAILTO, which you set yourself.
+    unpaywall_base_url: str = "https://api.unpaywall.org"
+    unpaywall_email: str | None = None
+    # Largest open-access PDF downloaded from a registry (MB).
+    oa_download_max_mb: int = Field(default=80, ge=1)
+
+    @property
+    def unpaywall_contact(self) -> str | None:
+        return self.unpaywall_email or self.crossref_mailto
+
     # Spaced repetition (FSRS): target probability of remembering a card when it is due.
     study_desired_retention: float = Field(default=0.9, ge=0.7, le=0.99)
 

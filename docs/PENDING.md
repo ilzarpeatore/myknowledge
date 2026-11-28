@@ -9,10 +9,13 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [x] 2026-11-27 Código llevado a `main` (PR #1, con la CI en verde).
 - [x] 2026-11-27 El VPS sigue `main` (`/opt/myknowledge`) y se actualiza solo con lo que se fusiona.
 - [x] 2026-11-27 Capítulos de los libros, resumen por capítulo y estudio por capítulos (PR #4, #5, #6).
-- [ ] Un solo worker hace un trabajo a la vez: una extracción de conocimiento larga deja en cola los resúmenes y la detección de capítulos. Valorar un segundo worker ligero solo para tareas de IA.
+- [x] 2026-11-28 Segundo worker ligero solo para trabajos de IA (`worker-ai`, `kos worker --lanes ai`): cada trabajo tiene su carril (los de IA esperan al modelo; extracción, transcripción y vectores siguen en el worker pesado), así una extracción larga ya no deja en cola los resúmenes ni las definiciones. El worker principal sigue atendiendo todos los carriles, así que una instalación con un solo worker funciona igual. La monitorización avisa si un carril tiene trabajos esperando y nadie lo atiende.
+- [ ] 🖥️ Construir y arrancar `worker-ai` en el VPS (512 MB) y comprobar que los dos workers aparecen en Sistema.
+- [ ] Dos trabajos de IA a la vez pueden pasar juntos la comprobación de presupuesto y dejarlo en un céntimo por encima del límite; con el límite al día no tiene efecto práctico.
 - [ ] Borrar una fuente deja sus conceptos «propuestos» huérfanos, y la siguiente extracción los reutiliza (pasó con unos conceptos en árabe).
-- [ ] Revisión de seguridad del código antes de exponerlo a internet (`/security-review`).
-- [ ] 🖥️ Probar la interfaz en móvil y tableta (solo se ha probado en escritorio).
+- [ ] Revisión de seguridad del código antes de exponerlo a internet (`/security-review`): hecha sobre esta entrega (importaciones, registros y visor); pendiente una pasada completa al código anterior.
+- [x] 2026-11-28 Interfaz en móvil: `viewport` (sin él el móvil dibujaba la página a 980 px y la reducía), menú de una sola línea con grupos desplegables y botón ☰ en pantalla pequeña, tarjetas en una columna, tablas con desplazamiento propio y visores con altura adaptada. Comprobado con capturas a 390×844 (móvil) y 820 px (tableta).
+- [ ] 🖥️👤 Probarlo en un móvil de verdad (gestos, teclado y el visor de PDF con un libro grande).
 - [ ] El entorno de nube `myknowledge` tiene un script de preparación que no se probará hasta que arranque una sesión nueva con él.
 - [ ] Botón «Elegir archivos» de la biblioteca sale en el idioma del navegador (control nativo).
 
@@ -82,7 +85,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 🔑📄 Probar con artículos reales: extracción de un PDF de estudio y análisis de contradicciones estudio vs. profesor.
 - [ ] Extraer la ficha metodológica (diseño, población, muestra…) del propio PDF con IA como propuesta revisable (hoy se rellena a mano).
 - [ ] Un mismo documento con varios estudios (p. ej. una revisión): hoy una fuente se vincula a un solo estudio.
-- [ ] Los autores de un estudio se guardan como texto, no como personas enlazables.
+- [x] 2026-11-28 Los autores de un estudio son personas de Autores, en orden (migración 0033): al añadirlo por DOI, al importar la bibliografía y al traerlo de PubMed o Semantic Scholar. El texto original se conserva en la ficha.
 
 ## Fase 5 — Multimedia
 - [x] 2026-11-26 👤 Formatos: de todo (vídeo, audio, transcripciones, presentaciones, EPUB) y vídeos de YouTube.
@@ -99,9 +102,12 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 🖥️ Construir la nueva imagen del worker (ffmpeg + faster-whisper) y descargar el modelo al volumen; no se ha construido aún con estos cambios.
 - [ ] 🖥️ Medir la velocidad en la CPU del VPS; si es lenta, `KOS_WHISPER_MODEL=small` (más rápido, peor calidad).
 - [ ] Notas del ponente de PowerPoint (Docling no las extrae).
-- [ ] Identificar quién habla (varios ponentes); hoy todo va sin hablante.
+- [x] 2026-11-28 Quién habla en una grabación con varias voces: se distinguen leyendo la transcripción (preguntas y respuestas, saludos, quién explica y quién pregunta) en tandas de 120 líneas con contexto, con el coste a la vista antes de empezar. Cada línea del reproductor y cada fragmento llevan su voz; las voces salen sin nombre y las nombras tú, enlazándolas con un autor (migración 0035, `source_speakers`). Los nombres que pongas se conservan al volver a analizar.
+- [ ] 🔑📄 Probar la detección de hablantes con una clase y una entrevista reales: mide cuántos cambios de voz acierta y si conviene subir de modelo.
+- [ ] Los hablantes se deducen del texto, no del audio: con dos voces que hablan igual (o un monólogo con citas) puede equivocarse. Corrígelo a mano si hace falta; no hay diarización por audio (necesitaría pyannote y no cabe en el worker).
 - [ ] Formatos antiguos (DOC, PPT) y otros (ODT, Keynote): Docling lee algunos; no activados ni probados.
-- [ ] Ver el texto de una diapositiva junto a la diapositiva (hoy la cita da el número; el PPTX se descarga).
+- [x] 2026-11-28 Word, PowerPoint y EPUB se leen dentro de la app: cada fragmento con su diapositiva, página o sección, índice lateral, búsqueda dentro del documento y la cita abierta en su sitio con la frase resaltada. En las diapositivas se ve el número con su texto.
+- [ ] El visor de Word, PowerPoint y EPUB muestra el texto extraído, no el diseño original (ni imágenes ni tipografías): para ver el archivo tal cual, «descargar el original».
 
 ## Fase 6 — AI Workspace y MCP
 - [x] 2026-11-26 Servidor MCP con tokens (lectura y propuestas a revisión), probado con el cliente oficial.
@@ -137,7 +143,7 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 📄 Recalibrar los umbrales de parecido (0,95 / 0,90 / 0,88, ver D-23) con tu material: medidos solo con textos sintéticos.
 - [ ] 📄 Revisar la detección de referencias con tus diapositivas y libros reales (formatos de cita que falten, falsos positivos).
 - [x] 2026-11-27 🖥️ En el VPS, tras actualizar a 6fd6508: `docker compose exec api kos scan-references` ejecutado (la biblioteca aún tiene 0 fuentes: 0 trabajos encolados, sin errores). Copia previa en `/var/backups/myknowledge/kos-20261127-095742`.
-- [ ] Referencias: buscar automáticamente el DOI de las que no lo tienen (Crossref por autor, año y título).
+- [x] 2026-11-28 Referencias: «Buscar su DOI» para las que no lo tienen (Crossref por autor, año y título). Solo se escribe cuando el título coincide (≥ 0,85 de las palabras) y el año encaja (±1 año); si dos referencias comparten el DOI encontrado, se deja sin tocar.
 - [ ] Herramientas MCP para referencias, consenso y perfil de profesor (hoy solo en la web).
 - [ ] El menú superior ocupa dos líneas en pantallas medianas: agrupar entradas.
 
@@ -180,11 +186,13 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 ## Definición de conceptos (2026-11-27)
 - [x] 2026-11-27 Sección «Definición» en la ficha: escrita por el usuario o propuesta por la IA (basada en la biblioteca, con citas comprobadas literalmente; sin citas válidas se marca como conocimiento general), propuesta para aceptar, editar o descartar, explicación ampliada opcional, «Cómo lo definen tus fuentes» e historial con recuperación. Tarea de IA propia (`define`, empieza con el modelo de «Redactar páginas»). Herramienta MCP `propose_definitions` y `decide` con definiciones. Las definiciones ya guardadas pasan a ser la actual (migración 0023).
 - [ ] 🔑 Probar «Generar con IA» con conceptos reales y ajustar el prompt (longitud, tono, cuándo marca «conocimiento general»).
-- [ ] Generar definiciones en lote (p. ej. todos los conceptos de una rama sin definición), con coste estimado antes de empezar.
+- [x] 2026-11-28 Definiciones en lote: en Conceptos, «Generar N definiciones» para los conceptos de una rama (y sus subáreas) que no la tengan, con el coste estimado antes de empezar y confirmación. Se encola una definición por concepto (hasta 200 por tanda), cada una con sus citas comprobadas y su propuesta; se dejan fuera los que ya tienen una propuesta esperando o se están generando.
+- [ ] 🔑📄 Comparar el coste estimado del lote con el real en `ai_runs` tras la primera tanda de verdad.
 
 ## Autores (2026-11-27)
 - [x] 2026-11-27 Autores de cada fuente (en orden) al subir archivos o vídeos y en «Editar»; biblioteca **Autores** con buscador mientras escribes (sin tildes, inicio de cualquier palabra, en cualquier orden y, si no hay nada, nombres parecidos), sin duplicados por nombre, editar, fusionar, borrar si no tiene nada; filtro por autor en la Biblioteca. Migración 0024 (`source_authors`, nombre normalizado con índice de trigramas).
-- [ ] Al vincular una fuente a un estudio con DOI, proponer como autores los del artículo (hoy quedan solo como texto en el estudio).
+- [x] 2026-11-28 Al traer un estudio (DOI, bibliografía o buscador), sus autores pasan a Autores y el PDF que llega con él queda con esos mismos autores.
+- [ ] Una fuente que ya estaba en la biblioteca y se vincula después a un estudio no adopta sus autores: hazlo con «Convertir en autores».
 - [ ] Atribuir a su autor las afirmaciones que se extraigan de una fuente con un solo autor (profesor de una clase), en vez de dejarlas sin atribuir.
 - [ ] Convertir en autores el texto de autores de las fuentes ya subidas (hoy se hace fuente a fuente con «Convertir en autores»).
 
@@ -197,3 +205,14 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 🖥️ Probar el visor con PDFs reales grandes (libros de cientos de páginas) en el VPS y en móvil.
 - [ ] Inkbar es un proyecto muy joven (0.x): revisar cada versión nueva antes de actualizar.
 
+
+## Integraciones con otras herramientas (2026-11-28)
+- [x] 2026-11-28 Importar bibliografía: `.bib` (BibTeX, con acentos de LaTeX, `@string`, concatenación con `#`) y `.ris`, o el `.zip` de Zotero «exportar con archivos». Cada registro pasa a Estudios reutilizando el que ya tenga ese DOI (o el mismo título y año), los autores pasan a Autores en orden, el PDF adjunto se sube enlazado al estudio y con esos autores, y las referencias ya detectadas en tus documentos que son esa obra quedan enlazadas. Vista previa («qué haría») antes de escribir nada; importar dos veces no duplica.
+- [x] 2026-11-28 Buscar estudios desde la app: PubMed (E-utilities) y Semantic Scholar, con la ficha, el resumen y si ya está en Estudios; al añadirlo, sus autores pasan a Autores y sus referencias quedan enlazadas. Copia de acceso abierto con Unpaywall por DOI, descargada a la Biblioteca y vinculada al estudio.
+- [x] 2026-11-28 Importar subrayados de Kindle (`My Clippings.txt`, en español o inglés, con página, posición, fecha y la nota de cada subrayado) y de Readwise (CSV y JSON). Cada libro se empareja con una fuente por título y autor; con una casilla se crean los libros que no están como fuente sin archivo. Aparecen en «Subrayados», en la nueva sección de la página del documento, y se convierten en afirmación o tarjeta igual que los del visor (la cita se localiza por su texto en los fragmentos del libro cuando también lo has subido).
+- [ ] 👤 Probar con tu exportación real de Zotero (colección con archivos): comprobar nombres con acentos, registros sin DOI y cuántos PDF llegan.
+- [ ] 👤📄 Probar `My Clippings.txt` de tu Kindle: el emparejamiento por título puede fallar si el título del libro electrónico no es el del PDF que tienes subido (entonces elige la fuente a mano en la página de importación).
+- [ ] 🖥️ El VPS necesita salida HTTPS a `eutils.ncbi.nlm.nih.gov`, `api.semanticscholar.org`, `api.unpaywall.org` y al servidor que aloje cada PDF de acceso abierto.
+- [ ] 👤 Unpaywall exige una dirección de contacto: sin `KOS_UNPAYWALL_EMAIL` (o `KOS_CROSSREF_MAILTO`) el botón de descargar el PDF queda apagado y no se envía nada.
+- [ ] La API de Zotero (usuario y clave) no se usa: la exportación a `.bib`/`.ris`/`.zip` ya trae todo y no necesita credenciales. Si alguna vez quieres sincronización continua, habría que añadirla.
+- [ ] Sin el DOI, dos ediciones del mismo libro con el mismo título y año se consideran el mismo estudio.

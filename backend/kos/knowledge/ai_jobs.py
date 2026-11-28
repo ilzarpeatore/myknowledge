@@ -125,7 +125,7 @@ def _doc_label(row: dict[str, Any]) -> str:
     return f"{row['perspective']['label']} — {where}".strip(" —")
 
 
-@handler(COMPARE_KIND)
+@handler(COMPARE_KIND, lane="ai")
 async def compare_entity(ctx: JobContext) -> dict[str, Any]:
     entity_id = _entity_id(ctx)
     async with ctx.sessionmaker() as db:
@@ -212,7 +212,7 @@ async def compare_entity(ctx: JobContext) -> dict[str, Any]:
     }
 
 
-@handler(PROPOSE_KIND)
+@handler(PROPOSE_KIND, lane="ai")
 async def propose_relationships(ctx: JobContext) -> dict[str, Any]:
     entity_id = _entity_id(ctx)
     async with ctx.sessionmaker() as db:

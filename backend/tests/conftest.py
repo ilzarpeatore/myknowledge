@@ -37,6 +37,7 @@ import kos.knowledge.ai_jobs  # noqa: E402,F401
 import kos.knowledge.extraction  # noqa: E402,F401
 import kos.library.chapter_summaries  # noqa: E402,F401
 import kos.library.chapters  # noqa: E402,F401
+import kos.media.speakers  # noqa: E402,F401
 import kos.media.youtube  # noqa: E402,F401
 import kos.study.ai_jobs  # noqa: E402,F401
 import kos.study.lesson_ai  # noqa: E402,F401

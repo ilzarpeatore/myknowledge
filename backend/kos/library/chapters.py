@@ -381,7 +381,7 @@ async def detect(
     return {"chapters": saved, "origin": origin}
 
 
-@handler(DETECT_KIND)
+@handler(DETECT_KIND, lane="ai")
 async def detect_chapters(ctx: JobContext) -> dict[str, Any]:
     try:
         version_id = uuid.UUID(ctx.payload["source_version_id"])

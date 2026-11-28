@@ -411,7 +411,7 @@ def job(query_id: uuid.UUID) -> Job:
     )
 
 
-@handler(QUERY_KIND)
+@handler(QUERY_KIND, lane="ai")
 async def answer(ctx: JobContext) -> dict[str, Any]:
     try:
         query_id = uuid.UUID(ctx.payload["query_id"])

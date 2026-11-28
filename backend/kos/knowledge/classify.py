@@ -282,7 +282,7 @@ async def classify(
     return stats
 
 
-@handler(KIND)
+@handler(KIND, lane="ai")
 async def classify_job(ctx: JobContext) -> dict[str, Any]:
     try:
         ids = [uuid.UUID(i) for i in ctx.payload["entity_ids"]]

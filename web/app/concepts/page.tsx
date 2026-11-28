@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DefinitionsBatch } from "@/components/DefinitionsBatch";
 import { Header } from "@/components/Header";
 import { api, ApiError } from "@/lib/api";
 import { loadDisciplines, ordered, type Discipline } from "@/lib/disciplines";
@@ -226,6 +227,8 @@ export default function ConceptsPage() {
           )}
         </div>
       )}
+
+      <DefinitionsBatch branches={branches} branch={f.branch === "none" ? "" : f.branch} />
 
       <div className="card">
         <div style={{ marginBottom: 6 }}>

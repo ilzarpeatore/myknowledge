@@ -9,6 +9,8 @@ Dominio inicial: ciencias del entrenamiento y del ejercicio.
 - Fase 1: biblioteca, extracción con Docling + OCR, fragmentos con página exacta, búsqueda por palabras y por significado (modelo local), capa de IA lista para Anthropic (falta la clave), modelo de conocimiento con revisión humana.
 - Fase 3 (Learning Center): formaciones, cursos, módulos, lecciones, materiales y progreso.
 - Fase 8 (adelantada): guía de despliegue, copias de seguridad y restauración.
+- Integraciones: importar bibliografía de Zotero/Mendeley/EndNote (`.bib`, `.ris` o el `.zip` con los PDF), buscar estudios en PubMed y Semantic Scholar con descarga de la copia de acceso abierto (Unpaywall), e importar subrayados de Kindle y Readwise.
+- Lectura: PDF, Word, PowerPoint y EPUB dentro de la app, con la cita abierta en su página, diapositiva o sección; quién habla en las grabaciones con varias voces.
 - Pendiente: extracción automática de conceptos con IA, grafo y mapa mental (Fase 2), validación con material real, primer despliegue.
 
 Documentación:
@@ -39,7 +41,7 @@ Requisitos: Docker con Compose y **al menos 4 GB de RAM libres** para el procesa
 
 ```bash
 cp .env.example .env          # rellena KOS_DB_PASSWORD y KOS_APP_ORIGIN
-docker compose up -d --build  # db, migrate, api, worker, web, gateway
+docker compose up -d --build  # db, migrate, api, worker, worker-ai, web, gateway
 docker compose run --rm migrate kos create-user <usuario>   # pide la contraseña (mín. 12 caracteres)
 ```
 Todo el sistema entra por una única puerta (`gateway`, un Caddy interno) que escucha solo en `127.0.0.1:${KOS_HTTP_PORT}`: envía `/api/*` a la API y el resto a la web. Ejemplo de bloque para el Caddy del VPS:

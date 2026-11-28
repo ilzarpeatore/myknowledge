@@ -177,3 +177,53 @@ async def test_a_job_that_kills_the_worker_every_time_is_given_up(db):
     await run()  # nothing left to claim
     await db.refresh(job)
     assert job.status == JobStatus.failed
+
+
+# ---- lanes: a light worker only for AI work --------------------------------------------
+
+
+@worker.handler("test.ai", lane="ai")
+async def _ai(ctx: worker.JobContext):
+    calls.append("ai:" + ctx.payload["value"])
+    return None
+
+
+def test_each_kind_knows_its_lane():
+    assert worker.lane_of("test.ai") == "ai"
+    assert worker.lane_of("test.ok") == "default"
+    assert worker.lane_of("source.extract") == "default"  # Docling, memory-heavy
+    assert worker.lane_of("source.extract_knowledge") == "ai"  # waits for the model
+    assert worker.lane_of("chapter.summarize") == "ai"
+    assert worker.lane_of("unknown.kind") == "default"  # anything new stays heavy
+    # a worker on every lane takes everything; one on «ai» only its own kinds
+    assert worker.kinds_in(["default", "ai"]) is None
+    only_ai = worker.kinds_in(["ai"])
+    assert "test.ai" in only_ai and "test.ok" not in only_ai
+    assert "source.extract" not in only_ai and "source.embed" not in only_ai
+
+
+async def test_the_ai_worker_leaves_the_heavy_work_alone(db):
+    """The point of the second worker: a long document never blocks the AI queue."""
+    heavy = await queue.enqueue(db, "test.ok", {"value": "documento"})
+    light = await queue.enqueue(db, "test.ai", {"value": "resumen"})
+    calls.clear()
+
+    ai_kinds = worker.kinds_in(["ai"])
+    # the light worker skips the older heavy job and takes the AI one
+    assert await worker.run_once(get_sessionmaker(), get_settings(), "ai-worker", ai_kinds)
+    assert calls == ["ai:resumen"]
+    assert not await worker.run_once(get_sessionmaker(), get_settings(), "ai-worker", ai_kinds)
+
+    await db.refresh(heavy)
+    await db.refresh(light)
+    assert heavy.status == JobStatus.pending and light.status == JobStatus.completed
+
+    # the main worker (every lane) still does the heavy one
+    assert await worker.run_once(get_sessionmaker(), get_settings(), "main-worker")
+    await db.refresh(heavy)
+    assert heavy.status == JobStatus.completed and calls == ["ai:resumen", "documento"]
+
+
+async def test_a_worker_with_no_kinds_claims_nothing(db):
+    await queue.enqueue(db, "test.ok", {"value": "x"})
+    assert await queue.claim_next(db, "idle", 60, []) is None

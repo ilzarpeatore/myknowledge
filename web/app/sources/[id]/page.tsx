@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { DocReader, FORMAT_NAMES, readableInApp } from "@/components/DocReader";
 import { ExtractKnowledge } from "@/components/ExtractKnowledge";
 import { Header } from "@/components/Header";
 import { PdfViewer } from "@/components/PdfViewer";
+import { SourceHighlights } from "@/components/SourceHighlights";
+import { Speakers } from "@/components/Speakers";
 import { SourceContribution } from "@/components/SourceContribution";
 import { StudyLink } from "@/components/StudyLink";
 import { api, ApiError } from "@/lib/api";
@@ -93,11 +96,33 @@ export default function SourcePage() {
       )}
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
 
-      {v?.mime === "application/pdf" && (
+      {v && (v.mime === "application/pdf" || readableInApp(v.mime)) && (
         <details open style={{ marginBottom: 12 }}>
-          <summary><strong>Leer el documento</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>· <Link href={`/read/${s.id}?v=${v.id}`}>pantalla completa</Link></span></summary>
-          <PdfViewer url={`/api/sources/${s.id}/versions/${v.id}/file`} docKey={v.id} height="75vh" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`} />
+          <summary>
+            <strong>Leer el documento</strong>{" "}
+            <span className="muted" style={{ fontSize: "0.85rem" }}>
+              {v.mime !== "application/pdf" && FORMAT_NAMES[v.mime] ? `· ${FORMAT_NAMES[v.mime]} ` : ""}
+              · <Link href={`/read/${s.id}?v=${v.id}`}>pantalla completa</Link>
+            </span>
+          </summary>
+          {v.mime === "application/pdf"
+            ? <PdfViewer url={`/api/sources/${s.id}/versions/${v.id}/file`} docKey={v.id} height="75vh" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`} />
+            : <DocReader sourceId={s.id} versionId={v.id} mime={v.mime} height="70vh" />}
         </details>
+      )}
+
+      <h2>Subrayados en el documento</h2>
+      <SourceHighlights sourceId={s.id} versionId={v?.id ?? null} />
+
+      {v && ["video", "audio"].includes(s.kind) && s.status === "ready" && (
+        <>
+          <h2>Quién habla</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            En una clase, una entrevista o una mesa redonda hay varias voces. Al distinguirlas, cada
+            línea de la transcripción y cada cita dicen quién lo dijo.
+          </p>
+          <Speakers sourceId={s.id} versionId={v.id} />
+        </>
       )}
 
       {s.status === "ready" && !["video", "audio"].includes(s.kind) && (

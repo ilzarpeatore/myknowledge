@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { QUALITY } from "@/components/Comparison";
 import { Header } from "@/components/Header";
 import { SourceReader } from "@/components/SourceReader";
+import { OpenAccessPdf } from "@/components/OpenAccessPdf";
 import { api, ApiError } from "@/lib/api";
 import type { StudyDetail } from "@/lib/evidence";
 import { CLAIM_TYPES } from "@/lib/knowledge";
@@ -61,7 +62,15 @@ export default function StudyPage() {
       <p className="muted"><Link href="/studies">← Estudios</Link></p>
       <h1 style={{ marginBottom: 4 }}>{s.title}</h1>
       <p className="muted" style={{ marginTop: 0 }}>
-        {[s.authors_text, s.journal, s.year].filter(Boolean).join(" · ")}
+        {s.authors.length > 0 ? (
+          <>
+            {s.authors.map((a, i) => (
+              <span key={a.id}>{i ? "; " : ""}<Link href={`/people/${a.id}`}>{a.name}</Link></span>
+            ))}
+            {" · "}
+          </>
+        ) : s.authors_text ? `${s.authors_text} · ` : ""}
+        {[s.journal, s.year].filter(Boolean).join(" · ")}
         {s.doi && <> · DOI <a href={`https://doi.org/${s.doi}`} target="_blank" rel="noopener noreferrer">{s.doi}</a></>}
       </p>
       <p className="muted" style={{ fontSize: "0.85rem" }}>
@@ -108,6 +117,7 @@ export default function StudyPage() {
       {s.abstract && (<><h2>Resumen</h2><p className="muted">{s.abstract}</p></>)}
 
       <h2>Documentos vinculados ({s.sources.length})</h2>
+      {s.doi && <OpenAccessPdf studyId={s.id} hasSources={s.sources.length > 0} onDone={load} />}
       {s.sources.length === 0
         ? <p className="muted">Ninguno. En la Biblioteca, «Vincular a estudio» en el PDF del artículo.</p>
         : <>

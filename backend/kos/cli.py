@@ -180,7 +180,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="kos")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate")
-    sub.add_parser("worker")
+    wk = sub.add_parser("worker")
+    wk.add_argument(
+        "--lanes",
+        default="",
+        help="carriles de trabajos que atiende: «ai» para el worker ligero de IA;"
+        " vacío (por defecto) para todos",
+    )
     sub.add_parser("download-models")
     sub.add_parser("download-whisper")
     sub.add_parser("monitor")
@@ -244,9 +250,14 @@ def main() -> None:
         elif args.cmd == "reembed":
             asyncio.run(_reembed())
         elif args.cmd == "worker":
+            from kos.jobs.worker import LANES
             from kos.jobs.worker import main as worker_main
 
-            worker_main()
+            lanes = [x.strip() for x in (args.lanes or "").split(",") if x.strip()]
+            unknown = [x for x in lanes if x not in LANES]
+            if unknown:
+                sys.exit(f"error: carril desconocido {unknown[0]!r} (hay: {', '.join(LANES)})")
+            worker_main(lanes or None)
         elif args.cmd == "create-user":
             asyncio.run(_create_user(args.username))
         elif args.cmd == "reset-password":

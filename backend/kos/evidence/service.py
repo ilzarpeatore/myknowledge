@@ -109,11 +109,25 @@ async def create(
 
 
 async def create_from_doi(db: AsyncSession, doi: str) -> Publication:
+    """A study from its DOI (Crossref). Its authors become people of the Autores
+    library, and the references already found in your documents that are that work
+    are linked to it."""
     doi = doi_mod.normalize_doi(doi)
     if existing := await by_doi(db, doi):
         raise DuplicateDOI(existing)
     meta = await doi_mod.fetch(doi)
-    return await create(db, meta.as_dict(), metadata_source="crossref")
+    pub = await create(db, meta.as_dict(), metadata_source="crossref")
+    from kos.references.bibfile import BibEntry
+    from kos.references.bibimport import link_references, set_publication_authors
+
+    names = [n.strip() for n in (meta.authors_text or "").split(";") if n.strip()]
+    names = [n for n in names if n != "et al."]
+    await set_publication_authors(db, pub, names)
+    await link_references(
+        db, BibEntry(title=meta.title, authors=names, year=meta.year, doi=doi), pub
+    )
+    await db.commit()
+    return pub
 
 
 async def update_fields(db: AsyncSession, pub: Publication, changes: dict[str, Any]) -> Publication:

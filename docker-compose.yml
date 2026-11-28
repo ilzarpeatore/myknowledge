@@ -66,6 +66,17 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Second, light worker: only AI jobs (it waits for the model, not for the CPU), so a
+  # long knowledge extraction no longer leaves chapter summaries or definitions queued.
+  # It needs no Docling or speech model: it runs the small app image.
+  worker-ai:
+    <<: *backend
+    command: ["kos", "worker", "--lanes", "ai"]
+    mem_limit: ${KOS_WORKER_AI_MEM_LIMIT:-512m}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   web:
     build:
       context: ./web

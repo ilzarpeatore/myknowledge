@@ -103,10 +103,11 @@ async def run_checks(
     now = now or datetime.now(UTC)
     out: list[Check] = []
 
-    # worker
-    hb = await db.scalar(
-        select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen.desc()).limit(1)
-    )
+    # worker(s)
+    beats = (
+        await db.scalars(select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen.desc()))
+    ).all()
+    hb = beats[0] if beats else None
     if hb is None:
         out.append(Check("worker", "Worker", "fail", "ningún worker ha dado señales de vida"))
     else:
@@ -118,8 +119,29 @@ async def run_checks(
             if hb.info.get(k) is False
         ]
         detail = f"última señal hace {_ago(age)}"
+        live = [b for b in beats if now - b.last_seen < WORKER_FAIL]
+        if len(live) > 1:
+            detail += f"; {len(live)} workers activos"
         if missing:
             detail += "; sin: " + ", ".join(missing)
+            st = "warn" if st == "ok" else st
+        # a lane with work waiting and no live worker that takes it
+        from kos.jobs.worker import LANES, lane_of
+
+        covered: set[str] = set()
+        for b in live:
+            lanes = b.info.get("lanes")
+            covered |= set(lanes) if isinstance(lanes, list) else set(LANES)
+        pending_kinds = (
+            await db.scalars(
+                select(Job.kind)
+                .where(Job.status == JobStatus.pending, Job.run_after <= now)
+                .distinct()
+            )
+        ).all()
+        orphan = sorted({lane_of(k) for k in pending_kinds} - covered)
+        if orphan:
+            detail += f"; nadie atiende el carril {', '.join(orphan)} y hay trabajos esperando"
             st = "warn" if st == "ok" else st
         out.append(Check("worker", "Worker", st, detail))
 

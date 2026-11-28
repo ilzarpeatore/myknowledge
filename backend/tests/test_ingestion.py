@@ -134,8 +134,9 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
 
     code = (
         "import sys, asyncio, kos.jobs.worker as w\n"
-        "async def fake():\n"
+        "async def fake(lanes=None):\n"
         "    print('KINDS', w.registered_kinds())\n"
+        "    print('LANES', lanes, w.kinds_in(['ai']))\n"
         "w.run_forever = fake\n"
         "sys.argv = ['kos', 'worker']\n"
         "from kos.cli import main\n"
@@ -150,8 +151,15 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
         "'concepts.classify', 'concepts.find_duplicates', 'concepts.judge_duplicates', "
         "'concepts.propose_families', "
         "'entity.compare', 'entity.propose_relationships', 'lesson.feedback', "
-        "'lesson.reading', 'source.analyze', "
+        "'lesson.reading', 'references.fill_dois', 'source.analyze', "
         "'source.chapters', 'source.embed', 'source.extract', "
-        "'source.extract_knowledge', 'source.references', 'source.youtube', "
+        "'source.extract_knowledge', 'source.references', 'source.speakers', "
+        "'source.youtube', "
         "'study.flashcards', 'study.quiz']" in out.stdout
-    )
+    ), out.stdout
+    # `kos worker` with no --lanes takes every lane; the AI lane leaves the heavy
+    # local work (Docling, transcription, vectors) to the main worker.
+    assert "LANES None [" in out.stdout
+    ai_only = out.stdout.split("LANES None ", 1)[1]
+    assert "'source.extract'" not in ai_only and "'source.embed'" not in ai_only
+    assert "'source.extract_knowledge'" in ai_only and "'source.speakers'" in ai_only

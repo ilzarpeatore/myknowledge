@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { QUALITY } from "@/components/Comparison";
 import { Header } from "@/components/Header";
+import { StudySearch } from "@/components/StudySearch";
 import { api, ApiError } from "@/lib/api";
 import type { Study } from "@/lib/evidence";
 import { useMe } from "@/lib/useMe";
@@ -19,12 +20,13 @@ export default function StudiesPage() {
   const [manual, setManual] = useState({ title: "", year: "", study_type: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string; id?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);  // re-read the list after adding one
 
   useEffect(() => {
     if (!user) return;
     const t = setTimeout(() => api<Study[]>(`/api/publications?${new URLSearchParams(q.trim() ? { q: q.trim() } : {})}`).then(setItems), 200);
     return () => clearTimeout(t);
-  }, [user, q, msg]);
+  }, [user, q, msg, tick]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true); setMsg(null);
@@ -55,6 +57,8 @@ export default function StudiesPage() {
         Publicaciones científicas con su ficha metodológica. La calidad metodológica queda «no evaluada» hasta que la evalúes tú;
         el sistema nunca la deduce. Vincula en la Biblioteca el PDF de cada estudio para que sus afirmaciones cuenten como del estudio.
       </p>
+
+      <StudySearch onAdded={() => setTick((n) => n + 1)} />
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
         <form className="card" onSubmit={lookup}>

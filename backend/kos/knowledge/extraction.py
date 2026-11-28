@@ -427,7 +427,7 @@ async def _context(db: AsyncSession, version: SourceVersion) -> tuple[uuid.UUID 
     return teacher, discipline or "ciencias del entrenamiento"
 
 
-@handler(EXTRACT_KIND)
+@handler(EXTRACT_KIND, lane="ai")
 async def extract_knowledge(ctx: JobContext) -> dict[str, Any]:
     try:
         version_id = uuid.UUID(ctx.payload["source_version_id"])

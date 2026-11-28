@@ -8,6 +8,14 @@ export type Study = {
   methodological_quality: string; quality_notes: string | null; quality_assessed_at: string | null;
   metadata_source: string; metadata_fetched_at: string | null; created_at: string;
   claims: number; sources: { id: string; title: string }[];
+  /** The study's authors as people of the Autores library, in order. */
+  authors: { id: string; name: string; role: string }[];
+};
+
+/** Where there is a free legal copy of an article (Unpaywall). */
+export type OpenAccess = {
+  doi: string; is_oa: boolean; pdf_url: string | null; landing_url: string | null;
+  license: string | null; version: string | null; host: string | null; journal_is_oa: boolean;
 };
 
 export type StudyDetail = Study & {

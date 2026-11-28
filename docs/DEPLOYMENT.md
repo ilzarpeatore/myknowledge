@@ -69,11 +69,13 @@ nano .env
 ```bash
 docker compose build          # la primera vez descarga PyTorch CPU y modelos; 10-20 min
 docker compose up -d
-docker compose ps             # db, api (healthy), worker, web, gateway en marcha; migrate "exited (0)"
+docker compose ps             # db, api (healthy), worker, worker-ai, web, gateway en marcha; migrate "exited (0)"
 docker compose run --rm migrate kos create-user tu_usuario   # contraseña de ≥ 12 caracteres
 # Modelo de transcripción (audio/vídeo), una sola vez (~1,6 GB, volumen `whisper`):
 docker compose run --rm -e HF_HUB_OFFLINE=0 worker kos download-whisper
 ```
+
+Hay **dos workers**: `worker` hace el trabajo pesado y local (leer documentos con Docling, OCR, transcripción, vectores) con `KOS_WORKER_MEM_LIMIT`, y `worker-ai` solo los trabajos de IA, que esperan al modelo y caben en unos cientos de MB (`KOS_WORKER_AI_MEM_LIMIT`, 512m por defecto): así una extracción de conocimiento larga no deja en cola los resúmenes, las definiciones ni la detección de capítulos. `worker-ai` usa la imagen pequeña (`app`), no necesita Docling ni el modelo de voz. Si prefieres un solo worker, quita el servicio `worker-ai` del `docker-compose.yml`: el principal atiende todos los carriles.
 
 El límite de subida es de 4 GB (`KOS_MAX_UPLOAD_MB=4000`, `KOS_GATEWAY_MAX_BODY=4100MB`), lo que cabe en una clase grabada de 2-3 h; el `max_size` del bloque de tu Caddy (§3) tiene que dejarlo pasar. Transcribir 1 h de audio lleva ~26 min con 4 núcleos (`KOS_WHISPER_THREADS`); el worker procesa un trabajo cada vez.
 

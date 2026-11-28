@@ -454,3 +454,116 @@ async def merge(db: AsyncSession, src: Reference, into: Reference) -> Reference:
     _audit(db, "reference.merged", src, {"into": str(into.id)})
     await db.commit()
     return into
+
+
+# ---- finding the DOI of the references that do not have one --------------------------
+
+FILL_DOIS_KIND = "references.fill_dois"
+FILL_DOIS_MAX = 200
+# Crossref's polite pool allows a few requests per second; one every 0.4 s is plenty.
+FILL_DOIS_PAUSE = 0.4
+
+
+def fill_dois_job(limit: int = FILL_DOIS_MAX) -> Job:
+    return Job(
+        kind=FILL_DOIS_KIND,
+        payload={"limit": max(1, min(limit, FILL_DOIS_MAX))},
+        status=JobStatus.pending,
+        max_attempts=2,
+    )
+
+
+async def fill_dois_pending(db: AsyncSession) -> int:
+    """How many active references could be looked up (they have a title)."""
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(Reference)
+            .where(
+                Reference.status == "active",
+                Reference.doi.is_(None),
+                Reference.title.is_not(None),
+            )
+        )
+        or 0
+    )
+
+
+async def fill_dois_in_flight(db: AsyncSession) -> bool:
+    return bool(
+        await db.scalar(
+            select(Job.id)
+            .where(
+                Job.kind == FILL_DOIS_KIND,
+                Job.status.in_([JobStatus.pending, JobStatus.processing]),
+            )
+            .limit(1)
+        )
+    )
+
+
+@handler(FILL_DOIS_KIND, lane="ai")
+async def fill_dois(ctx: JobContext) -> dict[str, Any]:
+    """Ask Crossref for the DOI of each reference that has none. A DOI is only
+    written when the title matches well and the year agrees (see registries.find_doi);
+    everything else is left alone for the user to complete by hand."""
+    import asyncio
+
+    from kos.evidence import registries
+
+    limit = int(ctx.payload.get("limit") or FILL_DOIS_MAX)
+    async with ctx.sessionmaker() as db:
+        rows = (
+            await db.scalars(
+                select(Reference)
+                .where(
+                    Reference.status == "active",
+                    Reference.doi.is_(None),
+                    Reference.title.is_not(None),
+                )
+                .order_by(Reference.created_at)
+                .limit(max(1, min(limit, FILL_DOIS_MAX)))
+            )
+        ).all()
+        pending = [(r.id, r.title, r.first_author, r.year) for r in rows]
+
+    found = failed = linked = 0
+    for i, (ref_id, title, first_author, year) in enumerate(pending):
+        if await ctx.cancelled():
+            break
+        try:
+            guess = await registries.find_doi(title or "", first_author, year)
+        except registries.RegistryError:
+            failed += 1
+            guess = None
+        if guess is not None:
+            async with ctx.sessionmaker() as db:
+                ref = await db.get(Reference, ref_id)
+                if ref is not None and ref.doi is None:
+                    other = await db.scalar(
+                        select(Reference.id).where(
+                            Reference.doi == guess.doi, Reference.id != ref.id
+                        )
+                    )
+                    if other is None:  # two references with the same DOI: leave it
+                        ref.doi = guess.doi
+                        ref.updated_at = datetime.now(UTC)
+                        found += 1
+                        if ref.publication_id is None:
+                            pub = await db.scalar(
+                                select(Publication.id).where(Publication.doi == guess.doi)
+                            )
+                            if pub is not None:
+                                ref.publication_id = pub
+                                linked += 1
+                        _audit(
+                            db,
+                            "reference.doi_found",
+                            ref,
+                            {"doi": guess.doi, "similarity": guess.similarity},
+                        )
+                await db.commit()
+        await ctx.progress((i + 1) / max(len(pending), 1))
+        if i + 1 < len(pending):
+            await asyncio.sleep(FILL_DOIS_PAUSE)
+    return {"checked": len(pending), "found": found, "linked": linked, "unavailable": failed}

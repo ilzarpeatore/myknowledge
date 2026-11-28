@@ -212,6 +212,33 @@ class TranscriptChunk(Base):
     created_at: Mapped[datetime] = created_at_col()
 
 
+class SourceSpeaker(Base):
+    """Who speaks in an audio or video with several voices. The detection gives each
+    one a label («P1»); the user names them and can link them to a person of the
+    Autores library, so what they say is attributed to them."""
+
+    __tablename__ = "source_speakers"
+    __table_args__ = (UniqueConstraint("source_version_id", "label"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("source_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    label: Mapped[str] = mapped_column(String(40), nullable=False)
+    name: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str | None] = mapped_column(Text)  # «profesor», «alumna», «entrevistador»
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("persons.id", ondelete="SET NULL")
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    lines: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False, default="ai")  # ai | user
+    created_at: Mapped[datetime] = created_at_col()
+
+
 class LibrarySection(Base):
     """A section of the library (Cursos, Libros, Estudios...). Built-in ones can be
     renamed; you can add your own."""

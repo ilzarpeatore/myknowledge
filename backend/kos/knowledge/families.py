@@ -376,7 +376,7 @@ async def reject(db: AsyncSession, task_id: uuid.UUID) -> None:
     await db.commit()
 
 
-@handler(KIND)
+@handler(KIND, lane="ai")
 async def propose_job(ctx: JobContext) -> dict[str, Any]:
     try:
         did = uuid.UUID(ctx.payload["discipline_id"])

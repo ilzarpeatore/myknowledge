@@ -313,7 +313,7 @@ async def judge(
     return stats
 
 
-@handler(JUDGE_KIND)
+@handler(JUDGE_KIND, lane="ai")
 async def judge_job(ctx: JobContext) -> dict[str, Any]:
     try:
         ids = [uuid.UUID(i) for i in ctx.payload["task_ids"]]

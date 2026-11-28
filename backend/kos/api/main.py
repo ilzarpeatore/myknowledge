@@ -22,6 +22,7 @@ from kos.api.routes import (
     people,
     queries,
     references,
+    registries,
     search,
     sections,
     study,
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     app.include_router(queries.router)
     app.include_router(study.router)
     app.include_router(sections.router)
+    app.include_router(registries.router)
     app.include_router(references.router)
     app.include_router(analysis.router)
     app.include_router(definitions.router)

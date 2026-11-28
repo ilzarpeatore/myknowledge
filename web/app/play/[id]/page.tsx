@@ -15,7 +15,11 @@ function youtubeId(url: string | null) {
   const m = url?.match(/^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/);
   return m ? m[1] : null;
 }
-type Line = { t_ms: number; text: string; segment_id: string };
+type Line = {
+  t_ms: number; text: string; segment_id: string;
+  /** Who speaks, when the voices were told apart (see «Quién habla» in the source). */
+  speaker: string | null; speaker_name: string | null;
+};
 
 /** Plays an audio/video source from the cited second, with its timed transcript. */
 function Player() {
@@ -76,17 +80,36 @@ function Player() {
       {startMs > 0 && <p className="muted">Cita en {clock(startMs)}.</p>}
       {yt && <p className="muted"><a href={`${src.url}&t=${Math.floor(now / 1000)}s`} target="_blank" rel="noopener noreferrer">Abrir en YouTube</a></p>}
       <h2>Transcripción</h2>
+      {lines.some((l) => l.speaker) ? (
+        <p className="muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
+          Cada línea dice quién habla. Los nombres se ponen en «Quién habla», en la{" "}
+          <Link href={`/sources/${src.id}`}>ficha de la fuente</Link>.
+        </p>
+      ) : lines.length > 0 ? (
+        <p className="muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
+          Si hay varias voces, en la <Link href={`/sources/${src.id}`}>ficha de la fuente</Link> puedes
+          distinguir quién habla.
+        </p>
+      ) : null}
       <div className="card" style={{ maxHeight: "50vh", overflowY: "auto" }}>
         {lines.length === 0 && <p className="muted">Sin transcripción todavía.</p>}
-        {lines.map((l, i) => (
-          <div key={i} ref={l.t_ms <= startMs && (lines[i + 1]?.t_ms ?? Infinity) > startMs ? active : undefined}
-            style={{ display: "flex", gap: 10, padding: "2px 4px", background: i === current ? "var(--highlight, #fff3b0)" : undefined }}>
-            <button onClick={() => seek(l.t_ms)} disabled={!isMedia} style={{ minWidth: 70 }} aria-label={`Ir a ${clock(l.t_ms)}`}>
-              {clock(l.t_ms)}
-            </button>
-            <span>{l.text}</span>
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          const sameVoice = i > 0 && lines[i - 1].speaker === l.speaker;
+          return (
+            <div key={i} ref={l.t_ms <= startMs && (lines[i + 1]?.t_ms ?? Infinity) > startMs ? active : undefined}
+              style={{ display: "flex", gap: 10, padding: "2px 4px", background: i === current ? "var(--highlight, #fff3b0)" : undefined }}>
+              <button onClick={() => seek(l.t_ms)} disabled={!isMedia} style={{ minWidth: 70 }} aria-label={`Ir a ${clock(l.t_ms)}`}>
+                {clock(l.t_ms)}
+              </button>
+              <span>
+                {l.speaker && !sameVoice && (
+                  <strong style={{ marginRight: 6 }}>{l.speaker_name ?? l.speaker}:</strong>
+                )}
+                {l.text}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </main>
   );

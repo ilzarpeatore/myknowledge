@@ -112,7 +112,7 @@ async def _last_run(db, job_id):
     )
 
 
-@handler(CARDS_KIND)
+@handler(CARDS_KIND, lane="ai")
 async def generate_cards(ctx_job: JobContext) -> dict[str, Any]:
     try:
         entity_id = uuid.UUID(ctx_job.payload["entity_id"])
@@ -238,7 +238,7 @@ def _valid_question(q: QuestionOut) -> bool:
     return bool(q.model_answer and q.model_answer.strip())
 
 
-@handler(QUIZ_KIND)
+@handler(QUIZ_KIND, lane="ai")
 async def generate_quiz(ctx_job: JobContext) -> dict[str, Any]:
     try:
         quiz_id = uuid.UUID(ctx_job.payload["quiz_id"])

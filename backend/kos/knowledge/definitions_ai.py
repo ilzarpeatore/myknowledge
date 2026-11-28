@@ -101,7 +101,7 @@ def validate(result: DefinitionOut, ctx: aq.Context) -> tuple[str, list[dict[str
     return basis, kept, dropped
 
 
-@handler(defs.DEFINE_KIND)
+@handler(defs.DEFINE_KIND, lane="ai")
 async def define(ctx_job: JobContext) -> dict[str, Any]:
     try:
         entity_id = uuid.UUID(ctx_job.payload["entity_id"])

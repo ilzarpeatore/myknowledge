@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { DocReader, FORMAT_NAMES, readableInApp } from "@/components/DocReader";
 import { Header } from "@/components/Header";
 import { PdfViewer } from "@/components/PdfViewer";
 import { api } from "@/lib/api";
@@ -14,8 +15,9 @@ type Source = {
   authors?: { id: string; name: string }[];
 };
 
-/** Reads a PDF inside the app: at the cited page (?page=) with the cited text (?q=)
- *  highlighted. Other formats open as the original file. */
+/** Reads a document inside the app: a PDF in its viewer (at the cited page with the
+ *  cited text highlighted) and Word, PowerPoint, EPUB, Markdown or subtitles in the
+ *  document reader, at the cited fragment. */
 function Reader() {
   const user = useMe();
   const { id } = useParams<{ id: string }>();
@@ -28,6 +30,7 @@ function Reader() {
   const file = v ? `/api/sources/${s.id}/versions/${v.id}/file` : null;
   const page = Number(params.get("page")) || null;
   const quote = params.get("q");
+  const segment = params.get("segment");
   return (
     <main className="reader">
       <Header user={user} />
@@ -35,11 +38,15 @@ function Reader() {
         <Link href={`/sources/${s.id}`}>← {s.title}</Link>
         {s.publication_id && <> · <Link href={`/studies/${s.publication_id}`}>ficha del estudio</Link></>}
         {file && <> · <a href={file} target="_blank" rel="noopener">abrir original</a></>}
+        {v && v.mime !== "application/pdf" && FORMAT_NAMES[v.mime] && <> · {FORMAT_NAMES[v.mime]}</>}
       </p>
       {quote && <p className="muted" style={{ margin: "0 0 6px", fontSize: "0.85rem" }}>Cita: «{quote.length > 160 ? `${quote.slice(0, 160)}…` : quote}»{page ? ` · p. ${page}` : ""}</p>}
       {!v || !file ? <p className="muted">Esta fuente no tiene archivo.</p>
-        : v.mime !== "application/pdf" ? <p className="card">El visor integrado es para PDF. <a href={file} target="_blank" rel="noopener">Abrir el original</a>.</p>
-        : <PdfViewer url={file} docKey={v.id} page={page} quote={quote} height="calc(100vh - 150px)" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`} />}
+        : v.mime === "application/pdf"
+        ? <PdfViewer url={file} docKey={v.id} page={page} quote={quote} height="calc(100vh - 150px)" annotationsUrl={`/api/sources/${s.id}/versions/${v.id}/annotations`} />
+        : readableInApp(v.mime)
+        ? <DocReader sourceId={s.id} versionId={v.id} mime={v.mime} segmentId={segment} quote={quote} height="calc(100vh - 150px)" />
+        : <p className="card">Este formato se escucha o se ve en el <Link href={`/play/${s.id}?v=${v.id}`}>reproductor</Link>, o <a href={file} target="_blank" rel="noopener">ábrelo como archivo</a>.</p>}
     </main>
   );
 }

@@ -9,12 +9,15 @@ import { CLAIM_TYPES } from "@/lib/knowledge";
 import { useMe } from "@/lib/useMe";
 
 type Item = {
-  id: string; type: string; page: number; text: string | null; comment: string | null;
+  id: string; annotation_id: string; type: string; origin: string; page: number;
+  location: string | null; highlighted_at: string | null;
+  text: string | null; comment: string | null;
   claim_id: string | null; card_id: string | null; updated_at: string;
-  source_id: string; version_id: string; source_title: string;
+  source_id: string; version_id: string | null; source_title: string;
   concept: { id: string; slug: string; name: string } | null;
 };
 const KIND: Record<string, string> = { highlight: "Resaltado", underline: "Subrayado", strikeout: "Tachado", squiggly: "Ondulado", note: "Nota", text: "Nota" };
+const ORIGIN: Record<string, string> = { reader: "en la app", kindle: "Kindle", readwise: "Readwise" };
 const PAGE = 50;
 
 /** Turn a highlight into a claim that cites it, or into a study card. */
@@ -29,7 +32,7 @@ function Convert({ it, mode, onDone }: { it: Item; mode: "claim" | "card"; onDon
     if (!concept) { setErr("Elige o escribe un concepto."); return; }
     const entity = concept.id ? { id: concept.id } : { name: concept.name };
     try {
-      const r = await api<{ concept: { name: string } }>(`/api/annotations/${it.version_id}/${encodeURIComponent(it.id)}/${mode}`, {
+      const r = await api<{ concept: { name: string } }>(`/api/highlights/${it.annotation_id}/${mode}`, {
         method: "POST",
         body: JSON.stringify(mode === "claim" ? { entity, text, claim_type: type } : { entity, front: text, back }),
       });
@@ -94,28 +97,29 @@ export default function HighlightsPage() {
     return () => clearTimeout(t);
   }, [user, load]);
 
-  const readHref = (it: Item) => `/read/${it.source_id}?${new URLSearchParams({ v: it.version_id, page: String(it.page), ...(it.text ? { q: it.text.slice(0, 400) } : {}) })}`;
+  const readHref = (it: Item) => `/read/${it.source_id}?${new URLSearchParams({ v: it.version_id!, page: String(it.page), ...(it.text ? { q: it.text.slice(0, 400) } : {}) })}`;
+  const whereIn = (it: Item) => (it.origin === "reader" ? `p. ${it.page}` : (it.location ?? "sin posición"));
   return (
     <main>
       <Header user={user} />
       <h1>Subrayados</h1>
-      <p className="muted" style={{ marginTop: 0 }}>Lo que has subrayado y anotado en los PDF de tu biblioteca. Ábrelo donde está, o conviértelo en una afirmación con su cita o en una tarjeta de estudio.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Lo que has subrayado y anotado en los documentos de tu biblioteca, y lo que <Link href="/imports">importas de tu Kindle o de Readwise</Link>. Ábrelo donde está, o conviértelo en una afirmación con su cita o en una tarjeta de estudio.</p>
       <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
         <input placeholder="Buscar en el texto subrayado o en tus notas…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
         {source && <span className="badge">Solo un documento <button className="link" onClick={() => setSource(null)}>✕</button></span>}
         <span className="muted">{total} en total</span>
       </div>
       {items.length === 0 ? (
-        <p className="card muted" style={{ marginTop: 12 }}>{q ? "Nada coincide." : "Aún no has subrayado nada. Abre un PDF de la Biblioteca, activa «Subrayar» y selecciona el texto."}</p>
+        <p className="card muted" style={{ marginTop: 12 }}>{q ? "Nada coincide." : "Aún no has subrayado nada. Abre un PDF de la Biblioteca, activa «Subrayar» y selecciona el texto, o importa los subrayados de tu Kindle."}</p>
       ) : items.map((it) => (
-        <div key={`${it.version_id}:${it.id}`} className="card" style={{ marginTop: 10 }}>
+        <div key={it.annotation_id} className="card" style={{ marginTop: 10 }}>
           <div className="muted" style={{ fontSize: "0.85rem" }}>
-            <Link href={`/sources/${it.source_id}`}>{it.source_title}</Link> · p. {it.page} · {KIND[it.type] ?? it.type} · {new Date(it.updated_at).toLocaleDateString("es-ES")}
+            <Link href={`/sources/${it.source_id}`}>{it.source_title}</Link> · {whereIn(it)} · {KIND[it.type] ?? it.type} · {ORIGIN[it.origin] ?? it.origin} · {new Date(it.highlighted_at ?? it.updated_at).toLocaleDateString("es-ES")}
           </div>
           {it.text && <p style={{ margin: "6px 0" }}>«{it.text}»</p>}
           {it.comment && <p className="muted" style={{ margin: "6px 0" }}>Nota: {it.comment}</p>}
           <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
-            <Link href={readHref(it)}>Abrir en el documento</Link>
+            {it.version_id && <Link href={readHref(it)}>Abrir en el documento</Link>}
             {it.claim_id
               ? <span className="badge">afirmación{it.concept && <> en <Link href={`/concepts/${it.concept.slug}`}>{it.concept.name}</Link></>}</span>
               : it.text && <button onClick={() => setOpen(open?.id === it.id && open.mode === "claim" ? null : { id: it.id, mode: "claim" })}>→ Afirmación</button>}

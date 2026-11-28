@@ -352,7 +352,7 @@ def _label(f: dict[str, Any]) -> str:
     return f"{f['source_title']}, {page}" if page else f["source_title"]
 
 
-@handler(READING_KIND)
+@handler(READING_KIND, lane="ai")
 async def generate_reading(ctx: JobContext) -> dict[str, Any]:
     from kos.ai.query import _segment_row
 
@@ -437,7 +437,7 @@ async def current_reading(db: AsyncSession, lesson_id: uuid.UUID) -> LessonReadi
     )
 
 
-@handler(FEEDBACK_KIND)
+@handler(FEEDBACK_KIND, lane="ai")
 async def grade_explanation(ctx: JobContext) -> dict[str, Any]:
     try:
         explanation_id = uuid.UUID(ctx.payload["explanation_id"])

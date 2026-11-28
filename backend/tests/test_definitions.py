@@ -230,3 +230,74 @@ async def test_mcp_proposes_and_decides_definitions(auth_client, rir, db):
     d = await db.scalar(select(EntityDefinition).where(EntityDefinition.origin == "mcp"))
     await db.refresh(d)
     assert d.status == "current" and d.basis == "library" and len(d.citations) == 1
+
+
+# ---- in bulk ---------------------------------------------------------------------------
+
+
+async def branch(client, name: str) -> str:
+    r = await client.post("/api/disciplines", json={"name": name})
+    assert r.status_code in (200, 201), r.text
+    return r.json()["id"]
+
+
+async def test_the_batch_shows_the_cost_before_starting_and_queues_one_per_concept(
+    auth_client, rir, db, monkeypatch
+):
+    """«Todos los conceptos de una rama que no la tengan», viendo el coste antes."""
+    model = Model()
+    monkeypatch.setattr(providers, "get_provider", lambda: model)
+    nutri = await branch(auth_client, "Nutrición PRUEBA")
+    other = await branch(auth_client, "Biomecánica PRUEBA")
+    for name, b in (("Proteína PRUEBA", nutri), ("Creatina PRUEBA", nutri)):
+        e = await entity(auth_client, name)
+        await auth_client.put(f"/api/entities/{e['id']}/disciplines", json={"discipline_ids": [b]})
+    far = await entity(auth_client, "Palanca PRUEBA")
+    await auth_client.put(
+        f"/api/entities/{far['id']}/disciplines", json={"discipline_ids": [other]}
+    )
+    # one of the branch already has a definition: it is not asked for again
+    done = await entity(auth_client, "Leucina PRUEBA")
+    await auth_client.put(
+        f"/api/entities/{done['id']}/disciplines", json={"discipline_ids": [nutri]}
+    )
+    await auth_client.put(f"/api/entities/{done['id']}/definition", json={"short": "Ya está."})
+
+    preview = (
+        await auth_client.get(f"/api/entities/definitions/batch?discipline_id={nutri}")
+    ).json()
+    names = [c["name"] for c in preview["selected"]]
+    assert sorted(names) == ["Creatina PRUEBA", "Proteína PRUEBA"]
+    est = preview["estimate"]
+    assert est["concepts"] == 2 and est["calls"] == 2
+    assert est["model"] and est["cost_usd"] > 0 and est["input_tokens"] > 0
+    assert preview["jobs"]["pending"] == 0
+    assert preview["without_definition_total"] >= 3  # the other branch's too
+
+    r = await auth_client.post("/api/entities/definitions/batch", json={"discipline_id": nutri})
+    assert r.status_code == 202, r.text
+    assert r.json()["queued"] == 2
+    queued = (
+        await auth_client.get(f"/api/entities/definitions/batch?discipline_id={nutri}")
+    ).json()
+    assert queued["jobs"]["pending"] == 2 and queued["selected"] == []
+
+    await run_jobs()
+    assert len(model.calls) == 2
+    for cid in [c["id"] for c in preview["selected"]]:
+        body = (await auth_client.get(f"/api/entities/{cid}/definitions")).json()
+        assert body["current"] is None  # it is a proposal, nothing is accepted alone
+        assert len(body["proposals"]) == 1
+        assert body["proposals"][0]["origin"] == "ai"
+    audit = (await db.scalars(select(AuditLog).where(AuditLog.action == "definitions.batch"))).all()
+    assert audit and audit[0].after["concepts"] == 2
+
+
+async def test_the_batch_refuses_when_there_is_nothing_to_ask(auth_client):
+    r = await auth_client.post("/api/entities/definitions/batch", json={})
+    assert r.status_code == 409 and "sin definición" in r.json()["detail"]
+
+
+async def test_the_batch_needs_a_session(client):
+    assert (await client.get("/api/entities/definitions/batch")).status_code == 401
+    assert (await client.post("/api/entities/definitions/batch", json={})).status_code == 401

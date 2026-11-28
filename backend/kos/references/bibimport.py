@@ -228,9 +228,7 @@ def entry_reference_keys(entry: BibEntry) -> list[str]:
     only sees «Badillo», while a bibliography entry gives the whole surname."""
     if not (entry.authors and entry.year):
         return []
-    first = entry.authors[0]
-    surname = first.split(",")[0] if "," in first else first.split()[-1]
-    stem = surname_key(surname).split()
+    stem = surname_key(author_surname(entry.authors[0])).split()
     if not stem:
         return []
     out: list[str] = []
@@ -238,6 +236,20 @@ def entry_reference_keys(entry: BibEntry) -> list[str]:
         base = f"{word} {entry.year}"
         out += [base] + [f"{base}{s}" for s in "abcdef"]
     return out
+
+
+def author_surname(name: str) -> str:
+    """The surname of an author however the file writes it: «Schoenfeld, Brad J.»,
+    «Brad J. Schoenfeld» or «Schoenfeld BJ» (PubMed's shape) all give «Schoenfeld»."""
+    name = " ".join((name or "").split())
+    if "," in name:
+        return name.split(",")[0]
+    parts = name.split()
+    if not parts:
+        return ""
+    if len(parts) >= 2 and re.fullmatch(r"[A-Z]{1,3}\.?", parts[-1]):
+        return " ".join(parts[:-1])  # initials at the end: the rest is the surname
+    return parts[-1]
 
 
 def _same_title(a: str | None, b: str | None) -> bool:

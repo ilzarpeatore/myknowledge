@@ -52,16 +52,38 @@ class JobContext:
 
 Handler = Callable[[JobContext], Awaitable[dict[str, Any] | None]]
 _HANDLERS: dict[str, Handler] = {}
+# Which track each kind of work runs on. "default" is the heavy local work (reading a
+# document with Docling, transcribing audio: gigabytes of memory, one at a time);
+# "ai" is work that only waits for the model to answer and needs almost no memory.
+# A second, light worker started with --lanes ai takes only that track, so a long
+# knowledge extraction no longer leaves the chapter summaries waiting behind it.
+LANES = ("default", "ai")
+_LANES: dict[str, str] = {}
 
 
-def handler(kind: str) -> Callable[[Handler], Handler]:
+def handler(kind: str, lane: str = "default") -> Callable[[Handler], Handler]:
+    if lane not in LANES:
+        raise ValueError(f"unknown lane {lane!r}")
+
     def register(fn: Handler) -> Handler:
         if kind in _HANDLERS:
             raise ValueError(f"handler already registered for {kind!r}")
         _HANDLERS[kind] = fn
+        _LANES[kind] = lane
         return fn
 
     return register
+
+
+def lane_of(kind: str) -> str:
+    return _LANES.get(kind, "default")
+
+
+def kinds_in(lanes: list[str] | tuple[str, ...]) -> list[str] | None:
+    """The kinds a worker on these lanes may claim; None means «everything»."""
+    if set(lanes) >= set(LANES):
+        return None
+    return sorted(k for k, lane in _LANES.items() if lane in set(lanes))
 
 
 AbandonHook = Callable[[JobContext], Awaitable[None]]
@@ -83,12 +105,19 @@ def registered_kinds() -> list[str]:
     return sorted(_HANDLERS)
 
 
+def kinds_by_lane() -> dict[str, list[str]]:
+    return {lane: sorted(k for k, v in _LANES.items() if v == lane) for lane in LANES}
+
+
 async def run_once(
-    sessionmaker: async_sessionmaker[AsyncSession], settings: Settings, worker_id: str
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    worker_id: str,
+    kinds: list[str] | None = None,
 ) -> bool:
     """Claim and run at most one job. Returns True if a job was processed."""
     async with sessionmaker() as db:
-        job = await queue.claim_next(db, worker_id, settings.job_lease_seconds)
+        job = await queue.claim_next(db, worker_id, settings.job_lease_seconds, kinds)
         if job is None:
             return False
         ctx = JobContext(
@@ -132,11 +161,18 @@ async def run_once(
     return True
 
 
-async def run_forever() -> None:
+async def run_forever(lanes: list[str] | None = None) -> None:
     settings = get_settings()
     sessionmaker = get_sessionmaker()
+    lanes = lanes or list(LANES)
+    kinds = kinds_in(lanes)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
-    log.info("worker %s started; handlers: %s", worker_id, registered_kinds() or "none")
+    log.info(
+        "worker %s started on lanes %s; handlers: %s",
+        worker_id,
+        ",".join(lanes),
+        kinds if kinds is not None else "all",
+    )
     from kos import monitor
 
     async with sessionmaker() as db:
@@ -144,7 +180,7 @@ async def run_forever() -> None:
             log.warning(
                 "re-queued %d job(s) left unfinished by a previous run of %s", released, worker_id
             )
-    info = monitor.capabilities()
+    info = {**monitor.capabilities(), "lanes": lanes}
     log.info("capabilities: %s", info)
     # Beat from its own task, not between jobs: a long job (a 75 MB PDF through Docling
     # took over 20 minutes on 2026-11-27) made the Sistema page report the worker as
@@ -152,7 +188,7 @@ async def run_forever() -> None:
     # event loop stays free to beat.
     beat = asyncio.create_task(beat_forever(sessionmaker, worker_id, info))
     try:
-        await _loop(sessionmaker, settings, worker_id)
+        await _loop(sessionmaker, settings, worker_id, kinds)
     finally:
         beat.cancel()
 
@@ -169,10 +205,10 @@ async def beat_forever(sessionmaker, worker_id: str, info: dict[str, Any]) -> No
         await asyncio.sleep(monitor.HEARTBEAT_EVERY.total_seconds())
 
 
-async def _loop(sessionmaker, settings, worker_id: str) -> None:
+async def _loop(sessionmaker, settings, worker_id: str, kinds: list[str] | None = None) -> None:
     while True:
         try:
-            processed = await run_once(sessionmaker, settings, worker_id)
+            processed = await run_once(sessionmaker, settings, worker_id, kinds)
         except Exception:
             log.exception("worker loop error")
             processed = False
@@ -180,7 +216,7 @@ async def _loop(sessionmaker, settings, worker_id: str) -> None:
             await asyncio.sleep(settings.worker_poll_seconds)
 
 
-def main() -> None:
+def main(lanes: list[str] | None = None) -> None:
     """Entry point (``kos worker``). Must not be run as ``python -m kos.jobs.worker``:
     that would load this module twice and handlers would register on the other copy."""
     # Importing a module registers its job handlers.
@@ -195,10 +231,11 @@ def main() -> None:
     import kos.knowledge.families  # noqa: F401
     import kos.library.chapter_summaries  # noqa: F401
     import kos.library.chapters  # noqa: F401
+    import kos.media.speakers  # noqa: F401
     import kos.media.youtube  # noqa: F401
     import kos.references.service  # noqa: F401
     import kos.study.ai_jobs  # noqa: F401
     import kos.study.lesson_ai  # noqa: F401
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    asyncio.run(run_forever())
+    asyncio.run(run_forever(lanes))

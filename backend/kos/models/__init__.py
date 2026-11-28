@@ -52,6 +52,7 @@ from kos.models.library import (
     SourcePage,
     SourceSection,
     SourceSegment,
+    SourceSpeaker,
     SourceStatus,
     SourceVersion,
     TranscriptChunk,
@@ -66,6 +67,7 @@ from kos.models.study import (
 )
 
 __all__ = [
+    "SourceSpeaker",
     "PublicationAuthor",
     "EntityDefinition",
     "PdfAnnotation",

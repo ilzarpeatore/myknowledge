@@ -478,7 +478,7 @@ async def _ai_step(results: dict, name: str, coro) -> None:
         results[name] = {"skipped": f"IA no disponible: {exc}"}
 
 
-@handler(ANALYZE_KIND)
+@handler(ANALYZE_KIND, lane="ai")
 async def analyze_source(ctx: JobContext) -> dict[str, Any]:
     try:
         source_id = uuid.UUID(ctx.payload["source_id"])
@@ -508,7 +508,7 @@ async def analyze_source(ctx: JobContext) -> dict[str, Any]:
     return results
 
 
-@handler(CHECK_ENTITY_KIND)
+@handler(CHECK_ENTITY_KIND, lane="ai")
 async def check_entity(ctx: JobContext) -> dict[str, Any]:
     try:
         entity_id = uuid.UUID(ctx.payload["entity_id"])

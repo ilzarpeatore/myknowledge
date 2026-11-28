@@ -35,9 +35,30 @@ export default function ReferencesPage() {
   }, [q, sort, section, linked, status]);
   useEffect(() => { if (user) { load().catch(() => {}); loadSections().then(setSections).catch(() => {}); } }, [user, load]);
 
+  const [dois, setDois] = useState<{ pending: number; in_flight: boolean; max_per_run: number } | null>(null);
+  const loadDois = useCallback(
+    () => api<{ pending: number; in_flight: boolean; max_per_run: number }>("/api/references/fill-dois").then(setDois).catch(() => {}),
+    [],
+  );
+  useEffect(() => { if (user) loadDois(); }, [user, loadDois, msg]);
+  // while the search runs, look again every few seconds
+  useEffect(() => {
+    if (!dois?.in_flight) return;
+    const t = setTimeout(() => { loadDois(); load().catch(() => {}); }, 5000);
+    return () => clearTimeout(t);
+  }, [dois?.in_flight, loadDois, load]);
+
   async function rescan() {
     try { const r = await api<{ queued: number }>("/api/references/rescan", { method: "POST" }); setMsg({ ok: true, text: `Buscando de nuevo en ${r.queued} fuente(s). Actualiza en un momento.` }); }
     catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : "Error." }); }
+  }
+
+  async function fillDois() {
+    try {
+      const r = await api<{ checking: number }>("/api/references/fill-dois", { method: "POST" });
+      setMsg({ ok: true, text: `Buscando el DOI de ${r.checking} referencia(s) en Crossref; solo se guarda cuando la coincidencia es clara.` });
+      await loadDois();
+    } catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : "Error." }); }
   }
 
   return (
@@ -49,6 +70,18 @@ export default function ReferencesPage() {
         El contador dice cuántas veces aparece cada una y en cuántos documentos. Se detectan sin IA; si alguna no es una referencia, descártala.
       </p>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
+      {dois && dois.pending > 0 && (
+        <div className="card row" style={{ justifyContent: "flex-start", gap: 8, marginBottom: 10 }}>
+          <span>{dois.pending} referencia(s) sin DOI.</span>
+          <button disabled={dois.in_flight} onClick={fillDois}>
+            {dois.in_flight ? "Buscando los DOI…" : `Buscar su DOI (hasta ${dois.max_per_run})`}
+          </button>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            Se consulta Crossref con el autor, el año y el título; se escribe solo si el título coincide
+            y el año encaja. También puedes <Link href="/imports">importar tu bibliografía</Link>.
+          </span>
+        </div>
+      )}
       <div className="card row" style={{ justifyContent: "flex-start", gap: 8, flexWrap: "wrap" }}>
         <input placeholder="autor, título o DOI" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 260 }} />
         <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 200 }} aria-label="Ordenar">

@@ -41,16 +41,18 @@ export function where(e: Loc, withSection = true) {
   return (parts.length ? `, ${parts.join(", ")}` : "") + (withSection && e.section ? ` · ${e.section}` : "");
 }
 
-/** Where a citation opens: audio and video in the player at the second, PDFs in the
- *  reader at the page with the quote highlighted, anything else as the original file. */
-export function sourceHref(e: { source_id: string; version_id: string; mime: string; page: number | null; t_ms?: number | null; quote?: string | null }) {
+/** Where a citation opens: audio and video in the player at the second; every other
+ *  format in the reader inside the app — the PDF in its viewer at the page with the
+ *  quote highlighted, and Word, PowerPoint, EPUB or text at the cited fragment. */
+export function sourceHref(e: { source_id: string; version_id: string; mime: string; page: number | null; t_ms?: number | null; quote?: string | null; segment_id?: string | null; slide?: number | null }) {
   const timed = e.mime.startsWith("audio/") || e.mime.startsWith("video/") || e.mime === "text/vtt" || e.mime === "application/x-subrip";
   if (timed) return `/play/${e.source_id}?v=${e.version_id}${e.t_ms != null ? `&t=${e.t_ms}` : ""}`;
+  const q = new URLSearchParams({ v: e.version_id });
   if (e.mime === "application/pdf") {
-    const q = new URLSearchParams({ v: e.version_id });
     if (e.page) q.set("page", String(e.page));
-    if (e.quote) q.set("q", e.quote.slice(0, 400));
-    return `/read/${e.source_id}?${q}`;
+  } else if (e.segment_id) {
+    q.set("segment", e.segment_id);
   }
-  return `/api/sources/${e.source_id}/versions/${e.version_id}/file`;
+  if (e.quote) q.set("q", e.quote.slice(0, 400));
+  return `/read/${e.source_id}?${q}`;
 }

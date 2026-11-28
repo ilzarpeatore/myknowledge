@@ -135,6 +135,58 @@ async def test_epub_keeps_chapters(auth_client, db):
     assert any(s.loc_section == "Capítulo 2. Hipertrofia > Volumen" for s in segs)
 
 
+# ---- reading a document that is not a PDF inside the app ------------------------------
+
+
+async def read(client, src, **params):
+    q = "&".join(f"{k}={v}" for k, v in params.items())
+    r = await client.get(f"/api/sources/{src['id']}/versions/{src['versions'][-1]['id']}/read?{q}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_markdown_document_is_read_fragment_by_fragment(auth_client):
+    text = (
+        "# Fatiga\n\nLa fatiga periférica reduce la fuerza del músculo.\n\n"
+        "## Recuperación\n\nLa recuperación completa puede llevar 48 horas.\n"
+    )
+    src = await upload(auth_client, "apuntes.md", text.encode())
+    out = await read(auth_client, src)
+    assert out["mime"] == "text/markdown" and out["markdown"] is True
+    assert out["total"] == len(out["items"]) >= 2
+    assert out["slides"] is None
+    sections = [i["section"] for i in out["items"]]
+    assert "Fatiga > Recuperación" in sections
+    assert all(i["segment_id"] for i in out["items"])  # each one can be cited
+
+
+async def test_reading_a_long_document_comes_in_pages(auth_client):
+    text = "\n\n".join(f"## Punto {i}\n\n" + ("palabra " * 300) for i in range(8))
+    src = await upload(auth_client, "largo.md", text.encode())
+    first = await read(auth_client, src, limit=3)
+    assert len(first["items"]) == 3 and first["total"] > 3 and first["offset"] == 0
+    second = await read(auth_client, src, limit=3, offset=3)
+    assert second["items"][0]["ordinal"] == 3
+    assert {i["segment_id"] for i in first["items"]} & {
+        i["segment_id"] for i in second["items"]
+    } == set()
+
+
+@needs_docling
+async def test_a_presentation_is_read_slide_by_slide(auth_client):
+    src = await upload(auth_client, "clase.pptx", make_pptx())
+    out = await read(auth_client, src)
+    assert out["slides"] == 3 and out["markdown"] is True
+    assert sorted({i["slide"] for i in out["items"]}) == [1, 2, 3]
+    assert any("series efectivas" in i["text"] for i in out["items"] if i["slide"] == 2)
+
+
+async def test_reading_a_version_that_is_not_the_source_s_is_refused(auth_client):
+    src = await upload(auth_client, "apuntes.md", b"# Hola\n\nTexto.\n")
+    r = await auth_client.get(f"/api/sources/{src['id']}/versions/{uuid.uuid4()}/read")
+    assert r.status_code == 404
+
+
 async def test_unknown_or_dangerous_archives_are_refused(auth_client, monkeypatch):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:

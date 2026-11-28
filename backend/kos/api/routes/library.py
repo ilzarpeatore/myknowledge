@@ -475,15 +475,123 @@ async def transcript(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: 
             .order_by(SourceSegment.ordinal)
         )
     ).all()
+    from kos.media.speakers import with_names
+
+    names = await with_names(db, version_id)
     lines = []
     for seg in segs:
         tl = seg.loc_timeline or []
-        for i, (off, ms) in enumerate(tl):
+        for i, entry in enumerate(tl):
+            off, ms = int(entry[0]), int(entry[1])
+            # a third element is the speaker's label, when the voices were told apart
+            label = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else None
             end = tl[i + 1][0] if i + 1 < len(tl) else len(seg.text)
             text = seg.text[off:end].strip()
             if text and not (lines and lines[-1]["t_ms"] == ms and lines[-1]["text"] == text):
-                lines.append({"t_ms": ms, "text": text, "segment_id": str(seg.id)})
+                lines.append(
+                    {
+                        "t_ms": ms,
+                        "text": text,
+                        "segment_id": str(seg.id),
+                        "speaker": label,
+                        "speaker_name": names.get(label) if label else None,
+                    }
+                )
     return lines
+
+
+# ---- who speaks (audio and video with several voices) ---------------------------------
+
+
+@router.get("/{source_id}/versions/{version_id}/speakers")
+async def get_speakers(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: UserDep):
+    """The voices of a recording, what telling them apart would cost, and whether it
+    is already running."""
+    from kos.media import speakers as sp
+
+    source = await _get_or_404(db, source_id)
+    if not any(v.id == version_id for v in source.versions):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
+    return {
+        "speakers": await sp.cast(db, version_id),
+        "estimate": await sp.estimate(db, version_id),
+        "in_flight": await sp.in_flight(db, version_id),
+    }
+
+
+@router.post("/{source_id}/versions/{version_id}/speakers", status_code=status.HTTP_202_ACCEPTED)
+async def detect_speakers(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: UserDep):
+    """Tell apart who speaks, line by line, from the words of the transcript. The
+    voices come out unnamed: you name them (and link them to an author)."""
+    from kos.media import speakers as sp
+
+    source = await _get_or_404(db, source_id)
+    if not any(v.id == version_id for v in source.versions):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
+    if await sp.in_flight(db, version_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "ya se está analizando quién habla")
+    estimate = await sp.estimate(db, version_id)
+    if not estimate["lines"]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "esta fuente no tiene una transcripción con tiempos: transcríbela primero",
+        )
+    job = sp.job(version_id)
+    db.add(job)
+    db.add(
+        AuditLog(
+            actor="user",
+            action="source.speakers_requested",
+            subject_table="sources",
+            subject_id=str(source_id),
+            after={"version_id": str(version_id), "estimate": estimate},
+        )
+    )
+    await db.commit()
+    return {"job_id": str(job.id), "estimate": estimate}
+
+
+class SpeakerPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    role: str | None = Field(default=None, max_length=100)
+    person_id: uuid.UUID | None = None
+
+
+@router.patch("/{source_id}/speakers/{speaker_id}")
+async def patch_speaker(
+    source_id: uuid.UUID,
+    speaker_id: uuid.UUID,
+    body: SpeakerPatch,
+    db: DbDep,
+    _: UserDep,
+):
+    """Name a voice («P1» → «Ibon Suberbiola») and, if you want, link it to a person
+    of Autores. From then on the fragments of that voice show the name."""
+    from kos.models import SourceSpeaker
+
+    await _get_or_404(db, source_id)
+    speaker = await db.get(SourceSpeaker, speaker_id)
+    if speaker is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "hablante no encontrado")
+    version = await db.get(SourceVersion, speaker.source_version_id)
+    if version is None or version.source_id != source_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "hablante no encontrado")
+    from kos.media import speakers as sp
+
+    fields = body.model_dump(exclude_unset=True)
+    try:
+        await sp.rename(
+            db,
+            speaker,
+            name=fields.get("name"),
+            role=fields.get("role"),
+            person_id=fields.get("person_id"),
+            link_person="person_id" in fields,
+        )
+    except sp.SpeakerError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    await db.commit()
+    return {"speakers": await sp.cast(db, speaker.source_version_id)}
 
 
 class DisciplinesIn(BaseModel):
@@ -527,3 +635,101 @@ async def set_source_authors(source_id: uuid.UUID, body: AuthorsIn, db: DbDep, _
     await auth.set_authors(db, source, ids)
     await db.commit()
     return _out(await _get_or_404(db, source_id))
+
+
+class ReadItem(BaseModel):
+    """One citable fragment as the in-app reader shows it."""
+
+    segment_id: uuid.UUID
+    ordinal: int
+    page: int | None = None
+    slide: int | None = None
+    section: str | None = None
+    t_start_ms: int | None = None
+    speaker: str | None = None
+    text: str
+
+
+class ReadOut(BaseModel):
+    mime: str
+    extractor: str | None = None
+    markdown: bool  # the text uses Markdown headings and tables
+    total: int
+    offset: int
+    items: list[ReadItem]
+    pages: int | None = None
+    slides: int | None = None
+
+
+# The text uses Markdown headings and tables when Docling wrote it (DOCX, PPTX, EPUB
+# and PDFs) or when the file itself is Markdown. Plain text and subtitles are shown
+# as they are.
+MARKDOWN_EXTRACTORS = ("docling", "docling-docx", "docling-pptx", "docling-epub")
+
+
+def _is_markdown(version: SourceVersion) -> bool:
+    return (version.extractor or "") in MARKDOWN_EXTRACTORS or version.mime == "text/markdown"
+
+
+@router.get("/{source_id}/versions/{version_id}/read", response_model=ReadOut)
+async def read_document(
+    source_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: DbDep,
+    _: UserDep,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 150,
+):
+    """The document's own text, fragment by fragment, for reading it inside the app.
+
+    This is what Word, PowerPoint and EPUB files are read with (the PDF has its own
+    viewer): each item is a citable fragment with its slide, page or section, so a
+    citation opens exactly where it is and a highlight can be kept."""
+    source = await _get_or_404(db, source_id)
+    version = next((v for v in source.versions if v.id == version_id), None)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
+    total = (
+        await db.scalar(
+            select(func.count())
+            .select_from(SourceSegment)
+            .where(SourceSegment.source_version_id == version_id)
+        )
+        or 0
+    )
+    rows = (
+        await db.scalars(
+            select(SourceSegment)
+            .where(SourceSegment.source_version_id == version_id)
+            .order_by(SourceSegment.ordinal)
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    slides = await db.scalar(
+        select(func.max(SourceSegment.loc_slide)).where(
+            SourceSegment.source_version_id == version_id
+        )
+    )
+    return ReadOut(
+        mime=version.mime,
+        extractor=version.extractor,
+        markdown=_is_markdown(version),
+        total=total,
+        offset=offset,
+        pages=version.page_count,
+        slides=slides,
+        items=[
+            ReadItem(
+                segment_id=s.id,
+                ordinal=s.ordinal,
+                page=s.loc_page_start,
+                slide=s.loc_slide,
+                section=s.loc_section,
+                t_start_ms=s.loc_t_start_ms,
+                speaker=s.speaker,
+                text=s.text,
+            )
+            for s in rows
+        ],
+    )

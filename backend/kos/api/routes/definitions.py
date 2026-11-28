@@ -3,11 +3,12 @@ edited) or discard proposals, bring back an earlier one."""
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from kos.api.deps import DbDep, UserDep
 from kos.knowledge import definitions as defs
+from kos.knowledge import definitions_batch as batch
 from kos.models import Entity, EntityDefinition
 
 router = APIRouter(prefix="/api", tags=["definitions"])
@@ -107,3 +108,39 @@ async def reject(entity_id: uuid.UUID, definition_id: uuid.UUID, db: DbDep, _: U
         _bad(exc)
     await db.commit()
     return defs.out(d)
+
+
+# ---- in bulk: every concept of a branch that has no definition ------------------------
+
+
+@router.get("/entities/definitions/batch")
+async def batch_overview(
+    db: DbDep,
+    _: UserDep,
+    discipline_id: uuid.UUID | None = None,
+    limit: int = Query(default=batch.MAX_PER_RUN, ge=1, le=batch.MAX_PER_RUN),
+):
+    """The concepts with no definition (of a branch, or of all of them), what asking
+    the AI for them would cost, and how many are already queued. Saves nothing."""
+    return await batch.overview(db, discipline_id=discipline_id, limit=limit)
+
+
+class BatchIn(BaseModel):
+    discipline_id: uuid.UUID | None = None
+    entity_ids: list[uuid.UUID] | None = Field(default=None, max_length=batch.MAX_PER_RUN)
+    limit: int = Field(default=batch.MAX_PER_RUN, ge=1, le=batch.MAX_PER_RUN)
+
+
+@router.post("/entities/definitions/batch", status_code=status.HTTP_202_ACCEPTED)
+async def batch_start(body: BatchIn, db: DbDep, _: UserDep):
+    """Ask for a definition of each chosen concept, one at a time in the background.
+    Each one arrives as a proposal to accept, edit or discard."""
+    try:
+        return await batch.start(
+            db,
+            discipline_id=body.discipline_id,
+            entity_ids=body.entity_ids,
+            limit=body.limit,
+        )
+    except batch.BatchError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None

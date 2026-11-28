@@ -20,6 +20,7 @@ Tu base de conocimiento personal sobre entrenamiento: guardas tus cursos, libros
 - **Eliminar:** «Archivar» la lleva a la papelera (se puede restaurar). Para borrarla del todo, marca «Ver archivados (papelera)» y pulsa «Eliminar definitivamente»: antes te dice qué se perderá (archivos, fragmentos, afirmaciones que solo se apoyaban en ella, tarjetas). Los conceptos se conservan y las afirmaciones con citas de otras fuentes también. No se puede deshacer salvo con una copia de seguridad anterior.
 - El estado de cada fuente: *En cola*, *En proceso*, *Listo* o *Error* (con el motivo). «Reprocesar» lo intenta de nuevo.
 - **Vincular a estudio:** si un PDF es un artículo científico, vincúlalo a su ficha en **Estudios**; sus afirmaciones contarán como del estudio.
+- **Quién habla** (audio y vídeo): en una grabación con varias voces (una clase con preguntas, una entrevista, una mesa redonda), «Distinguir quién habla» asigna una voz a cada línea leyendo la propia transcripción (preguntas y respuestas, saludos, quién explica y quién pregunta). Antes de empezar ves el coste estimado. Las voces salen como «P1», «P2»…: **tú les pones el nombre** y, si quieres, las enlazas con un autor de tu biblioteca; desde entonces el reproductor y las citas dicen quién lo dijo. Se deduce del texto, no del audio, así que puede equivocarse: corrígelo cuando haga falta. Al volver a analizar se conservan los nombres que pusiste.
 
 ### Secciones
 La biblioteca se organiza en **secciones**: Cursos, Libros, Manuales, Estudios, Artículos, Vídeos, Audios, Apuntes y Recursos (puedes renombrarlas y crear las tuyas con «+ nueva sección»).
@@ -45,7 +46,12 @@ Además de la sección (qué tipo de material es), cada fuente puede tener una o
   - **una tarjeta de estudio** con tu pregunta; la respuesta es el texto subrayado (o la que escribas), con su cita. Entra activa en Estudiar.
 - También desde el visor: ☰ → Mis subrayados → «→ afirmación» / «→ tarjeta».
 - Para citar, el texto subrayado tiene que estar tal cual en los fragmentos de la fuente (fuente procesada, página con texto).
-- Word, PowerPoint y EPUB siguen abriéndose como archivo original.
+- **Importados del Kindle o de Readwise:** en la página del documento, **Subrayados en el documento** muestra también los que importas de tu lector, con su posición («posición 2985-2986», «p. 196»), su nota y su fecha, y se convierten en afirmación o tarjeta igual que los demás (ver «Importar de otras herramientas»).
+
+### Leer Word, PowerPoint y EPUB sin salir de la página
+- Los `.docx`, `.pptx` y `.epub` también se leen dentro de la app, en la página de la fuente y a pantalla completa. Se muestra **el texto que la biblioteca extrajo**, que es exactamente el que citan tus afirmaciones: cada bloque es un fragmento citable con su diapositiva, su página o su sección.
+- **En una presentación, cada diapositiva se ve con su número y su texto**, y la cita abre la diapositiva citada con la frase resaltada. En Word y EPUB hay índice lateral por secciones (los capítulos del EPUB) y buscador dentro del documento.
+- No se ve el diseño original (ni imágenes ni tipografías): para eso, «descargar el original».
 
 ### Autores
 - Al subir un archivo o un vídeo de YouTube puedes indicar **el autor o los autores** (en un estudio, en el orden del artículo). Escribe unas letras y aparecen las coincidencias de tu biblioteca de autores, sin importar tildes ni mayúsculas («lopez» encuentra «José López Chicharro», «schoen» encuentra «Brad J. Schoenfeld»; si te equivocas al escribir, también aparece el parecido). Con ↑ ↓ eliges y con Enter lo añades; si no existe, «Añadir como autor nuevo». Varios a la vez: sepáralos con «;». El orden se cambia con ◂.
@@ -97,6 +103,7 @@ Los libros y documentos largos se leen y resumen **por capítulos**, sin tener q
   - **Generar con IA**: la IA la redacta a partir de tus fuentes (las afirmaciones del concepto y los fragmentos que lo tratan) y cita los pasajes en que se basa; cada cita se comprueba letra a letra en el documento y la que no aparece se quita. Indica si está **basada en tus fuentes**, si las completa con **conocimiento general** o si es **solo conocimiento general** (tus fuentes no la respaldan), y deja una nota cuando las fuentes discrepan. Queda como **propuesta**: «Aceptar», «Editar y aceptar» o «Descartar». Nunca sustituye tu definición sin ti. El modelo se elige en IA → tarea «Definir conceptos».
   - **Cómo lo definen tus fuentes**: las afirmaciones de tipo *definición* de cada profesor, libro o estudio, con su cita; «Usar como punto de partida» la copia al editor.
   - **Definiciones anteriores**: cada cambio queda guardado y puedes **recuperar** cualquiera.
+  - **En lote** (en Conceptos, arriba): «Generar N definiciones» pide una definición para **todos los conceptos de una rama que no la tengan** (hasta 200 por tanda). Antes de empezar ves cuántos son y el coste estimado, y te lo pregunta. Se dejan fuera los que ya tienen una propuesta esperando. Cada definición llega como propuesta a su concepto, igual que una a una.
   - Claude (MCP) también puede proponer definiciones; llegan igual, como propuestas.
 - Cada afirmación indica su **origen**: estudio (con su calidad metodológica), profesor, inferencia de IA, tu conclusión o fuente sin atribuir. En la ficha puedes filtrar «Respaldado por estudios» frente a «Explicaciones de profesores».
 - **Extraer conocimiento** (botón en cada fuente de la Biblioteca): la IA propone conceptos y afirmaciones fragmento a fragmento. Antes de empezar ves el coste estimado. Si se para (por presupuesto o error), «Continuar» sigue donde lo dejó.
@@ -119,7 +126,18 @@ Los libros y documentos largos se leen y resumen **por capítulos**, sin tener q
 - **Mapa mental** (desde la ficha): ramas por tipo de relación; se exporta en SVG, Markdown u OPML.
 
 ## 6. Estudios científicos
-En **Estudios** añade un artículo por DOI (se consultan sus datos en Crossref) o a mano. Rellena su ficha metodológica (tipo, diseño, población, muestra, resultados, limitaciones) y **evalúa tú su calidad**: empieza como «no evaluada» y el sistema nunca la deduce.
+En **Estudios** añade un artículo de tres maneras: **buscándolo** (PubMed o Semantic Scholar), **por su DOI** (se consultan sus datos en Crossref) o a mano. Rellena su ficha metodológica (tipo, diseño, población, muestra, resultados, limitaciones) y **evalúa tú su calidad**: empieza como «no evaluada» y el sistema nunca la deduce.
+- **Buscar un estudio:** escribe unas palabras y elige el buscador. Se envían solo esas palabras. Cada resultado dice si ya está en tus Estudios y si es de acceso abierto. Al añadirlo, **sus autores pasan a Autores** (en el orden del artículo) y las **referencias** de tus documentos que son esa obra quedan enlazadas.
+- **El PDF cuando es de acceso abierto:** con la casilla marcada se descarga al añadirlo; en la ficha, «¿Hay una copia gratuita?» pregunta a Unpaywall por el DOI y, si hay PDF, lo descarga a la Biblioteca ya vinculado al estudio (así sus fragmentos se pueden citar). Si solo hay una página del artículo, se enlaza. Unpaywall necesita una dirección de contacto en el servidor; sin ella el botón queda apagado y no se envía nada.
+- **Autores enlazados:** en la ficha, cada autor lleva a su página de Autores, donde ves el resto de sus fuentes y su postura por concepto.
+
+## 6 bis. Importar de otras herramientas
+En **Importar** (menú «Fuentes») traes lo que ya tienes en otros programas. Siempre en dos pasos: primero **«Ver qué haría»** y, si te parece bien, **«Importar»**. Importar dos veces no duplica nada.
+- **Bibliografía (Zotero, Mendeley, EndNote):** sube un `.bib` o un `.ris`, o el `.zip` que escribe Zotero al exportar una colección **con los archivos** (en Zotero: clic derecho en la colección → Exportar colección → formato BibTeX o RIS → marca «Exportar archivos»). Cada registro pasa a **Estudios** (si ya tenías ese DOI, o el mismo título y año, se reutiliza y solo se rellenan los campos vacíos), sus **autores** pasan a Autores en orden, el **PDF adjunto** se sube a la Biblioteca enlazado a su estudio y con esos autores, y las **referencias** de tus documentos que son esa obra quedan enlazadas. La calidad metodológica sigue siendo «no evaluada»: eso lo decides tú.
+- **Subrayados del Kindle:** conecta el Kindle por cable y copia `documents/My Clippings.txt`. Se leen los subrayados y las notas con su página, su posición y su fecha, en español o en inglés (los marcadores se ignoran). **Readwise:** su exportación en CSV o JSON.
+  - Cada libro se empareja con una fuente de tu biblioteca por título (y por autor si hay varias posibles). Los que no estén se te dicen; con la casilla «crear una fuente» se añaden como libro sin archivo, para que sus subrayados tengan sitio.
+  - Aparecen en **Subrayados** y en la sección **Subrayados en el documento** de la fuente. Para convertirlos en afirmación con cita hace falta que el libro esté también subido: la frase se busca tal cual en sus fragmentos.
+- **Referencias sin DOI:** en Referencias, «Buscar su DOI» pregunta a Crossref por autor, año y título, y lo escribe **solo cuando la coincidencia es clara** (el título coincide y el año encaja). Las dudosas se quedan como están.
 
 ## 7. Aprendizaje y estudio
 - **Aprendizaje:** formaciones, cursos, módulos y lecciones, con su progreso, tiempo y apuntes; asocia a cada lección sus materiales. Cada curso muestra sus conceptos.
@@ -155,6 +173,7 @@ Revoca el token cuando quieras. Ejemplos: «Compara cómo explican la proximidad
 
 ## 10. Sistema
 La página **Sistema** (enlace en IA y aviso en Inicio si algo falla) muestra el worker y lo que sabe hacer, la cola de trabajos, el disco, la última copia de seguridad y el gasto de IA.
+- **Dos workers:** el pesado hace la lectura de documentos, la transcripción y los vectores (un trabajo a la vez, con mucha memoria); el ligero (`worker-ai`) solo hace trabajos de IA, que esperan al modelo. Así una extracción larga no deja en cola los resúmenes, las definiciones ni los capítulos. Si un carril tiene trabajos esperando y nadie lo atiende, la comprobación del worker lo avisa.
 
 ## 11. Buenas prácticas
 - Revisa las propuestas de la IA con la fuente delante: la cita literal está para eso.

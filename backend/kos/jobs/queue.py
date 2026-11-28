@@ -51,19 +51,32 @@ async def release_own(db: AsyncSession, worker_id: str) -> int:
     return res.rowcount
 
 
-async def claim_next(db: AsyncSession, worker_id: str, lease_seconds: int) -> Job | None:
+async def claim_next(
+    db: AsyncSession,
+    worker_id: str,
+    lease_seconds: int,
+    kinds: list[str] | None = None,
+) -> Job | None:
     """The next job to run, now ``processing``; or one returned ``failed`` because
-    its attempts ran out without ever finishing (the caller must not run it)."""
+    its attempts ran out without ever finishing (the caller must not run it).
+
+    ``kinds`` limits what this worker takes (its lanes, see kos.jobs.worker): the
+    light worker only takes AI work, so a long document never blocks it."""
     now = datetime.now(UTC)
     lease_expired = now - timedelta(seconds=lease_seconds)
+    where = [
+        or_(
+            and_(Job.status == JobStatus.pending, Job.run_after <= now),
+            and_(Job.status == JobStatus.processing, Job.locked_at < lease_expired),
+        )
+    ]
+    if kinds is not None:
+        if not kinds:
+            return None
+        where.append(Job.kind.in_(kinds))
     stmt = (
         select(Job)
-        .where(
-            or_(
-                and_(Job.status == JobStatus.pending, Job.run_after <= now),
-                and_(Job.status == JobStatus.processing, Job.locked_at < lease_expired),
-            )
-        )
+        .where(*where)
         .order_by(Job.run_after, Job.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)

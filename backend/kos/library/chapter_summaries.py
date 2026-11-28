@@ -419,7 +419,7 @@ def _row(
     )
 
 
-@handler(SUMMARIZE_KIND)
+@handler(SUMMARIZE_KIND, lane="ai")
 async def summarize(ctx: JobContext) -> dict[str, Any]:
     try:
         chapter_id = uuid.UUID(ctx.payload["chapter_id"])
