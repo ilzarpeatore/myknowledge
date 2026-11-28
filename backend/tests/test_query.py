@@ -302,3 +302,37 @@ async def test_follow_up_keeps_the_scope(auth_client, library, model):
         },
     )
     assert r.status_code == 202, r.text
+
+
+async def test_an_answer_saved_in_apuntes(auth_client, db):
+    from kos.models import QueryRecord, Source
+
+    q = QueryRecord(
+        question="¿Qué es el RIR?",
+        scope_kind="global",
+        mode="research",
+        status="completed",
+        answer={
+            "coverage": "partial",
+            "coverage_note": "Poco material.",
+            "parts": [
+                {
+                    "kind": "source",
+                    "text": "Las repeticiones en reserva.",
+                    "citations": [
+                        {"quote": "repeticiones en reserva", "source_title": "PRUEBA", "page": 3}
+                    ],
+                    "flags": [],
+                }
+            ],
+            "gaps": ["Estudios recientes"],
+        },
+    )
+    db.add(q)
+    await db.commit()
+    r = await auth_client.post(f"/api/queries/{q.id}/save-note")
+    assert r.status_code == 200, r.text
+    src = await db.get(Source, uuid.UUID(r.json()["source_id"]))
+    assert src.title.startswith("Pregunta: ¿Qué es el RIR?")
+    again = await auth_client.post(f"/api/queries/{q.id}/save-note")
+    assert again.json()["existing"] is True
