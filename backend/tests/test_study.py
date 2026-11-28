@@ -323,7 +323,12 @@ async def test_summary_forecast_streak_and_branch_filter(auth_client, setup, db)
     s = (await auth_client.get("/api/study/summary")).json()
     assert len(s["forecast"]) == 7 and s["forecast"][0] >= 1 and s["streak"] == 0
     await auth_client.post(f"/api/flashcards/{card.id}/review", json={"rating": 3})
-    assert (await auth_client.get("/api/study/summary")).json()["streak"] == 1
+    s = (await auth_client.get("/api/study/summary")).json()
+    assert s["streak"] == 1 and s["new_today"] == 1 and s["new_per_day"] == 20
+    r = await auth_client.put("/api/study/settings", json={"new_per_day": 5})
+    assert r.status_code == 200
+    # the same on every device
+    assert (await auth_client.get("/api/study/summary")).json()["new_per_day"] == 5
     d = Discipline(name="Rama PRUEBA", slug="rama-prueba")
     db.add(d)
     await db.flush()
