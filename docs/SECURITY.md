@@ -27,11 +27,26 @@ Aplicación de **un solo usuario** expuesta a internet en tu VPS. Este documento
 - Pruebas: `test_security.py::test_source_text_cannot_escape_its_delimiters`, `::test_ai_output_never_becomes_accepted_knowledge`.
 
 ## Peticiones del servidor a otros sitios (SSRF)
-El servidor solo sale a internet en tres casos, todos con destino fijo:
-- **Crossref** (`api.crossref.org`): solo se envía un DOI validado (sin segmentos `.`/`..`) como ruta. Prueba: `test_doi_lookup_only_ever_calls_crossref`.
+Casi todas las salidas a internet tienen **destino fijo** (el servidor decide el host; tú solo aportas la consulta):
+- **Crossref** (`api.crossref.org`): se envía un DOI validado (sin segmentos `.`/`..`) como ruta, o las palabras del título, el autor y el año al buscar un DOI que falta. Prueba: `test_doi_lookup_only_ever_calls_crossref`.
+- **PubMed** (`eutils.ncbi.nlm.nih.gov`) y **Semantic Scholar** (`api.semanticscholar.org`): las palabras que escribes van como parámetro, nunca como host ni como ruta; el identificador de un resultado se valida (PubMed solo dígitos, Semantic Scholar sin `..` ni `/` inicial). Pruebas: `test_only_the_registries_are_called_when_searching`, `test_a_registry_identifier_cannot_walk_out_of_its_path`.
+- **Unpaywall** (`api.unpaywall.org`): solo el DOI y la dirección de contacto que tú configures (`KOS_UNPAYWALL_EMAIL` o `KOS_CROSSREF_MAILTO`); sin ella no se llama. Ninguna dirección tuya se envía sola.
 - **YouTube**: solo se aceptan enlaces de YouTube y el worker reconstruye la URL a partir del identificador de 11 caracteres. Prueba: `test_youtube.py`, `test_source_urls_are_metadata_and_never_fetched`.
 - **Anthropic** (la IA) y **Hugging Face** (descarga de modelos, solo con el comando explícito).
 - El campo «URL» de una fuente es solo un dato: nunca se descarga. Prueba: `test_source_urls_are_metadata_and_never_fetched`.
+
+La única salida con **destino variable** es la descarga del PDF de acceso abierto de un estudio, cuya dirección da Unpaywall (o el buscador, o tú). Antes de pedirlo:
+- solo `http`/`https` (nada de `file:`, `ftp:`, `gopher:`…) y como mucho 2 000 caracteres;
+- el nombre se resuelve y se rechaza si **alguna** de sus direcciones es interna (privada, bucle local, enlace local —incluida la de metadatos de la nube `169.254.169.254`—, reservada, multicast o sin especificar), incluidas las IPv6 que envuelven una IPv4;
+- las redirecciones **no se siguen solas**: cada salto se comprueba igual y hay un máximo de tres;
+- se corta por tamaño (`KOS_OA_DOWNLOAD_MAX_MB`) y lo descargado tiene que empezar por `%PDF-`; si no, se descarta.
+- Pruebas: `test_the_open_access_download_refuses_internal_or_odd_addresses`, `test_a_redirect_into_the_internal_network_is_refused`, `test_registries.py::test_an_address_inside_the_server_network_is_refused`.
+
+## Importar archivos de otras herramientas (2026-11-28)
+- Las dos entradas (`/api/imports/bibliography` y `/api/imports/highlights`) piden sesión, como el resto de la API, y tienen su propio límite de tamaño.
+- El `.bib`, el `.ris` y el `My Clippings.txt` se leen **solo como datos**: campos de texto con longitudes acotadas, sin ejecutar nada y sin que ningún campo del archivo decida dónde se escribe. El origen de un subrayado («kindle», «readwise») lo pone el importador, no el archivo.
+- Del `.zip` de Zotero solo se leen entradas que ya están dentro del archivo comprimido: la ruta que escribe el `.bib` se usa únicamente para **buscar** una entrada, nunca para escribir. El archivo adjunto se guarda, como cualquier subida, con el nombre reducido a su parte final y bajo su propio hash dentro del almacén. Prueba: `test_a_zip_cannot_write_outside_the_storage_root`.
+- El texto importado se guarda tal cual y se muestra escapado por React: no se interpreta como HTML en ningún sitio. Prueba: `test_an_imported_highlight_cannot_fake_where_it_came_from`.
 
 ## Navegador
 Cabeceras en todas las páginas: CSP (solo recursos propios; el único tercero incrustado es el reproductor `youtube-nocookie.com`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`. Comprobado en navegador: ninguna página incumple la CSP. HTTPS y HSTS los pone tu Caddy; **HSTS hay que pedirlo** con `header Strict-Transport-Security` en el bloque del sitio, porque Caddy no lo envía por defecto (ver DEPLOYMENT.md §3).
@@ -47,7 +62,8 @@ Contenedores sin root; la base de datos no se publica; el gateway escucha solo e
 ## Riesgos que quedan
 - **yt-dlp** descarga de YouTube y se actualiza a menudo; un fallo suyo afectaría al worker (que no tiene acceso a la base de datos más allá de la suya ni a tus credenciales de IA salvo la clave).
 - La CSP permite `'unsafe-inline'` en scripts porque Next.js lo necesita para hidratar; no se carga ningún script externo.
-- El límite de gasto de IA se comprueba antes de cada llamada; con varias llamadas simultáneas puede superarse ligeramente.
+- El límite de gasto de IA se comprueba antes de cada llamada; con varias llamadas simultáneas puede superarse ligeramente (desde 2026-11-28 hay dos workers, así que puede haber dos llamadas a la vez).
+- La comprobación de la dirección del PDF de acceso abierto resuelve el nombre y después la biblioteca HTTP lo vuelve a resolver: un servidor hostil con un DNS de vida muy corta podría dar una dirección pública en la primera y una interna en la segunda. Para que ocurra hace falta que tú pulses «descargar» sobre una dirección que venga de Unpaywall o del buscador. Si alguna vez se abre la app a más gente, conviene fijar la dirección resuelta.
 - No hay segundo factor de autenticación (usuario único); si lo quieres, se puede añadir delante con tu Caddy (p. ej. autenticación básica adicional o un proveedor de identidad).
 
 ## Clave de Anthropic guardada desde la web (2026-11-27)

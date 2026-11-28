@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kos.evidence import service as ev
 from kos.library import authors as auth
 from kos.library import service as library
-from kos.library.blobstore import LocalBlobStore, StagedFile
+from kos.library.blobstore import LocalBlobStore, StagedFile, TooLarge
 from kos.models import (
     AuditLog,
     Person,
@@ -380,7 +380,11 @@ async def _import_attachment(
                 while data := await asyncio.to_thread(fh.read, 1024 * 1024):
                     yield data
 
-        staged: StagedFile = await store.stage(chunks(), max_bytes)
+        try:
+            staged: StagedFile = await store.stage(chunks(), max_bytes)
+        except TooLarge:
+            outcome.attachment = "too_large"
+            return
     section = SECTION_BY_TYPE.get(entry.entry_type, "recursos")
     try:
         result = await library.add_upload(

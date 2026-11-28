@@ -278,7 +278,9 @@ async def search_semantic_scholar(query: str, limit: int) -> list[Record]:
 
 async def fetch_semantic_scholar(paper_id: str) -> Record | None:
     """One paper by its Semantic Scholar id, or by «DOI:10.x/y»."""
-    if not re.fullmatch(r"[A-Za-z0-9:./_\-]{4,200}", paper_id):
+    # «..» would walk out of the paper path, and a leading «/» would change it
+    shape = r"[A-Za-z0-9:._\-]{4,100}(/[A-Za-z0-9:._\-]{1,100})?"
+    if ".." in paper_id or not re.fullmatch(shape, paper_id):
         raise RegistryError("identificador de Semantic Scholar no válido")
     s = get_settings()
     async with _client(s.semantic_scholar_base_url, s.registry_timeout_seconds) as client:

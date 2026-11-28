@@ -248,3 +248,138 @@ async def test_source_urls_are_metadata_and_never_fetched(auth_client, monkeypat
     ):
         r = await auth_client.post("/api/sources/youtube", json={"url": bad})
         assert r.status_code == 400, bad
+
+
+# ---- what this release added: imports, registries and the open-access download -------
+
+
+async def test_a_zip_cannot_write_outside_the_storage_root(auth_client, storage_root):
+    """A bibliography whose attachment path escapes the export (or is an absolute
+    path, or a name with a NUL) must never land outside the library's storage."""
+    bib = (
+        "@article{x,\n"
+        "  title = {Un estudio},\n"
+        "  author = {Pérez, Ana},\n"
+        "  year = {2020},\n"
+        "  file = {PDF:../../../../etc/cron.d/evil.pdf:application/pdf},\n"
+        "}\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("export.bib", bib)
+        z.writestr("../../../../etc/cron.d/evil.pdf", b"%PDF-1.4 fake")
+        z.writestr("files/1/../../../escape.pdf", b"%PDF-1.4 fake")
+    before = {p for p in storage_root.rglob("*") if p.is_file()}
+    r = await auth_client.post(
+        "/api/imports/bibliography",
+        files={"file": ("coleccion.zip", buf.getvalue())},
+        data={"dry_run": "false", "import_files": "true"},
+    )
+    assert r.status_code == 200, r.text
+    stored = {p for p in storage_root.rglob("*") if p.is_file()}
+    # whatever was stored is inside the root and named by its hash, never by the zip
+    assert all(storage_root in p.parents for p in stored)
+    assert not any("etc" in p.parts or "cron.d" in p.parts for p in stored - before)
+    assert not (storage_root.parent / "escape.pdf").exists()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8000/x.pdf",
+        "https://localhost/x.pdf",
+        "http://[::1]/x.pdf",
+        "http://169.254.169.254/latest/meta-data",  # cloud metadata
+        "http://10.0.0.5/x.pdf",
+        "http://192.168.1.1/x.pdf",
+        "file:///etc/passwd",
+        "ftp://example.org/x.pdf",
+        "gopher://example.org:70/x",
+        "http://0.0.0.0/x.pdf",
+    ],
+)
+async def test_the_open_access_download_refuses_internal_or_odd_addresses(url):
+    from kos.evidence import intake
+
+    with pytest.raises(intake.DownloadError):
+        await intake.check_url(url)
+
+
+async def test_a_redirect_into_the_internal_network_is_refused(monkeypatch, tmp_path):
+    """The first address is public, but it redirects to the server's own network."""
+    from kos.evidence import intake
+    from kos.library.blobstore import LocalBlobStore
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "repo.example.org":
+            return httpx.Response(302, headers={"location": "http://127.0.0.1:8000/secret.pdf"})
+        return httpx.Response(200, content=b"%PDF-1.4 secreto")
+
+    monkeypatch.setattr(intake, "TRANSPORT", httpx.MockTransport(serve))
+    monkeypatch.setattr(intake, "_private", lambda host: host != "repo.example.org")
+    store = LocalBlobStore(tmp_path)
+    with pytest.raises(intake.DownloadError) as exc:
+        await intake.fetch_pdf(store, "https://repo.example.org/paper.pdf", 10_000_000)
+    assert "red interna" in str(exc.value)
+
+
+async def test_only_the_registries_are_called_when_searching(auth_client, monkeypatch):
+    """Searching must reach PubMed and nothing else: no address from the query."""
+    from kos.evidence import registries as reg
+
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"esearchresult": {"idlist": []}})
+
+    monkeypatch.setattr(reg, "TRANSPORT", httpx.MockTransport(handle))
+    r = await auth_client.get(
+        "/api/registries/search?q=" + "http://127.0.0.1:8000/x%20evil".replace(" ", "+")
+    )
+    assert r.status_code == 200
+    assert seen and all(u.startswith("https://eutils.ncbi.nlm.nih.gov/") for u in seen), seen
+
+
+async def test_a_registry_identifier_cannot_walk_out_of_its_path(auth_client, monkeypatch):
+    from kos.evidence import registries as reg
+
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(reg, "TRANSPORT", httpx.MockTransport(handle))
+    for source, bad in (
+        ("pubmed", "28834797/../../"),
+        ("semantic_scholar", "../../../internal"),
+        ("semantic_scholar", "/etc/passwd"),
+    ):
+        r = await auth_client.post(
+            "/api/registries/import", json={"source": source, "external_id": bad}
+        )
+        assert r.status_code == 400, (source, bad, r.status_code)
+    assert seen == []
+
+
+async def test_an_imported_highlight_cannot_fake_where_it_came_from(auth_client):
+    """The import decides origin, source and key: the file only gives text."""
+    clippings = (
+        "Un libro (Autor)\n"
+        "- La subrayado en la página 1 | posición 1-2 | Añadido el lunes,"
+        " 6 de enero de 2020 20:49:08\n"
+        "\n"
+        "<img src=x onerror=alert(1)> y <script>alert(2)</script>\n"
+        "==========\n"
+    )
+    r = await auth_client.post(
+        "/api/imports/highlights",
+        files={"file": ("My Clippings.txt", clippings.encode())},
+        data={"dry_run": "false", "create_missing": "true"},
+    )
+    assert r.status_code == 200, r.text
+    item = (await auth_client.get("/api/annotations")).json()["items"][0]
+    assert item["origin"] == "kindle"  # never taken from the file
+    assert item["text"].startswith("<img src=x")  # stored as text, escaped when shown
+    assert len(item["id"]) <= 80

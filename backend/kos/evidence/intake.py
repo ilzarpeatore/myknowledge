@@ -29,7 +29,7 @@ from kos.evidence.doi import USER_AGENT
 from kos.evidence.registries import Record, RegistryError
 from kos.library import authors as auth
 from kos.library import service as library
-from kos.library.blobstore import LocalBlobStore
+from kos.library.blobstore import LocalBlobStore, TooLarge
 from kos.models import AuditLog, Publication, Source
 from kos.references.bibfile import BibEntry
 from kos.references.bibimport import (
@@ -185,6 +185,9 @@ async def fetch_pdf(
                 raise DownloadError("el PDF supera el tamaño máximo")
             try:
                 staged = await store.stage(response.aiter_bytes(DOWNLOAD_CHUNK), max_bytes)
+            except TooLarge:
+                await response.aclose()
+                raise DownloadError("el PDF supera el tamaño máximo") from None
             except Exception:
                 await response.aclose()
                 raise
