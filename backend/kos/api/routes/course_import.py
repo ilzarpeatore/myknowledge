@@ -10,8 +10,10 @@ From the browser the flow has three steps, so every file travels in its own requ
 3. ``POST /api/courses/import/build`` with the plan and which source each path became:
    the course, its modules and lessons, and each file linked to its lesson.
 
-``POST /api/imports/course`` does the same from a ``.zip`` in one request (useful on a
-phone, where the browser cannot pick a folder).
+``POST /api/imports/course`` does the same from a ``.zip`` (useful on a phone, where the
+browser cannot pick a folder). The preview keeps the uploaded ``.zip`` and names it with
+a ``held_id``, which the import sends back: uploading gigabytes twice is not acceptable
+over a home connection.
 """
 
 import asyncio
@@ -26,13 +28,20 @@ from pydantic import BaseModel, Field
 from kos.api.deps import DbDep, SettingsDep, UserDep
 from kos.library import authors as auth
 from kos.library import service as library
-from kos.library.blobstore import CHUNK, TooLarge, get_store
+from kos.library.blobstore import CHUNK, StagedFile, TooLarge, get_store
 from kos.models import Discipline, Source
 from kos.study import course_import as ci
 
 router = APIRouter(prefix="/api", tags=["course-import"])
 
 ZIP_MAX_ENTRIES = 5000
+ZIP_MAGIC = b"PK\x03\x04"
+
+
+def _first_bytes(path: Path, n: int = 4) -> bytes:
+    """Blocking on purpose: the caller runs it in a thread."""
+    with path.open("rb") as fh:
+        return fh.read(n)
 
 
 class PathIn(BaseModel):
@@ -100,35 +109,59 @@ async def build_course(body: BuildIn, db: DbDep, _: UserDep):
 
 @router.post("/imports/course")
 async def import_course_zip(
-    file: UploadFile,
     db: DbDep,
     s: SettingsDep,
-    _: UserDep,
+    user: UserDep,
+    file: UploadFile | None = None,
     dry_run: Annotated[bool, Form()] = True,
+    held_id: Annotated[str | None, Form(max_length=64)] = None,
     title: Annotated[str | None, Form(max_length=300)] = None,
     teacher: Annotated[str | None, Form(max_length=300)] = None,
     discipline_id: Annotated[uuid.UUID | None, Form()] = None,
 ):
     """A course from a ``.zip`` of its folder. ``dry_run`` (the default) only says what
-    it would create. Each file is stored like any upload (the same file is never
-    stored twice) and linked to its lesson."""
+    it would create, and keeps the ``.zip`` on the server: the import that follows sends
+    back the ``held_id`` of the answer instead of uploading the same file again. Each
+    file is stored like any upload (the same file is never stored twice) and linked to
+    its lesson."""
     store = get_store()
+    store.sweep_held(s.held_upload_ttl_hours * 3600)
+    owner = str(user.id)
 
-    async def chunks():
-        while data := await file.read(CHUNK):
-            yield data
-
-    try:
-        staged = await store.stage(chunks(), s.max_upload_mb * 1024 * 1024)
-    except TooLarge:
+    if held_id is not None and file is not None:
         raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, f"supera el límite de {s.max_upload_mb} MB"
-        ) from None
+            status.HTTP_400_BAD_REQUEST, "manda el .zip o el id de la subida, no los dos"
+        )
+    mine: StagedFile | None = None  # staged by this request, ours to clean up
+    if held_id is not None:
+        found = store.held_path(held_id, owner)
+        if found is None:
+            raise HTTPException(
+                status.HTTP_410_GONE, "la subida ya no está en el servidor: vuelve a subir el .zip"
+            )
+        zip_path = found
+    elif file is not None:
+
+        async def chunks():
+            while data := await file.read(CHUNK):
+                yield data
+
+        try:
+            mine = await store.stage(chunks(), s.max_upload_mb * 1024 * 1024)
+        except TooLarge:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE, f"supera el límite de {s.max_upload_mb} MB"
+            ) from None
+        zip_path = mine.path
+    else:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "falta el .zip")
+
     try:
-        if not staged.head.startswith(b"PK\x03\x04"):
+        head = mine.head if mine is not None else await asyncio.to_thread(_first_bytes, zip_path)
+        if not head.startswith(ZIP_MAGIC):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "no es un archivo .zip")
         try:
-            zf = zipfile.ZipFile(Path(staged.path))
+            zf = zipfile.ZipFile(zip_path)
         except zipfile.BadZipFile:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "el .zip está dañado") from None
         with zf:
@@ -143,49 +176,62 @@ async def import_course_zip(
             except ci.CourseImportError as exc:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
             data = plan.as_dict()
-            if dry_run:
-                return {"dry_run": True, "plan": data}
-            teacher_id = await _teacher(db, TeacherIn(name=teacher) if teacher else None)
-            discipline = await _discipline(db, discipline_id)
-            sources: dict[str, uuid.UUID] = {}
-            failed: list[dict[str, str]] = []
-            max_bytes = s.max_upload_mb * 1024 * 1024
-            for f in plan.files():  # each file keeps its full path in the plan
-                info = by_path.get(f.path)
-                if info is None:
-                    failed.append({"path": f.path, "error": "no está en el .zip"})
-                    continue
+            if not dry_run:
+                teacher_id = await _teacher(db, TeacherIn(name=teacher) if teacher else None)
+                discipline = await _discipline(db, discipline_id)
+                sources: dict[str, uuid.UUID] = {}
+                failed: list[dict[str, str]] = []
+                max_bytes = s.max_upload_mb * 1024 * 1024
+                for f in plan.files():  # each file keeps its full path in the plan
+                    info = by_path.get(f.path)
+                    if info is None:
+                        failed.append({"path": f.path, "error": "no está en el .zip"})
+                        continue
 
-                async def member(info=info):
-                    with zf.open(info) as fh:
-                        while piece := await asyncio.to_thread(fh.read, CHUNK):
-                            yield piece
+                    async def member(info=info):
+                        with zf.open(info) as fh:
+                            while piece := await asyncio.to_thread(fh.read, CHUNK):
+                                yield piece
 
-                try:
-                    one = await store.stage(member(), max_bytes)
-                except TooLarge:
-                    failed.append({"path": f.path, "error": "demasiado grande"})
-                    continue
-                try:
-                    result = await library.add_upload(
-                        db, store, one, PurePosixPath(f.path).name, f.source_title, "cursos"
-                    )
-                except library.UnsupportedFile as exc:
-                    failed.append({"path": f.path, "error": str(exc)})
-                    continue
-                sources[f.path] = result.source.id
-            if discipline:
-                from kos.library import disciplines as disc
+                    try:
+                        one = await store.stage(member(), max_bytes)
+                    except TooLarge:
+                        failed.append({"path": f.path, "error": "demasiado grande"})
+                        continue
+                    try:
+                        result = await library.add_upload(
+                            db, store, one, PurePosixPath(f.path).name, f.source_title, "cursos"
+                        )
+                    except library.UnsupportedFile as exc:
+                        failed.append({"path": f.path, "error": str(exc)})
+                        continue
+                    sources[f.path] = result.source.id
+                if discipline:
+                    from kos.library import disciplines as disc
 
-                for sid in set(sources.values()):
-                    src = await library.get_source(db, sid)
-                    current = [r.discipline_id for r in src.discipline_rows]
-                    if discipline not in current:
-                        await disc.set_disciplines(db, src, [*current, discipline])
-                await db.commit()
-            built = await ci.build(
-                db, data, sources, teacher_person_id=teacher_id, discipline_id=discipline
-            )
-            return {"dry_run": False, "plan": data, **built, "failed": failed}
+                    for sid in set(sources.values()):
+                        src = await library.get_source(db, sid)
+                        current = [r.discipline_id for r in src.discipline_rows]
+                        if discipline not in current:
+                            await disc.set_disciplines(db, src, [*current, discipline])
+                    await db.commit()
+                built = await ci.build(
+                    db, data, sources, teacher_person_id=teacher_id, discipline_id=discipline
+                )
+                if held_id is not None:  # imported: the .zip is no longer needed
+                    store.release_held(held_id)
+                return {"dry_run": False, "plan": data, **built, "failed": failed}
+        # Preview: park the .zip (the zipfile above is closed) so the import that
+        # follows does not have to upload it again.
+        if mine is not None:
+            held_id = store.hold(mine, owner)
+            mine = None  # the file is the store's now
+        return {
+            "dry_run": True,
+            "plan": data,
+            "held_id": held_id,
+            "held_hours": s.held_upload_ttl_hours,
+        }
     finally:
-        staged.discard()
+        if mine is not None:
+            mine.discard()
