@@ -1,29 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { QuizSummary } from "@/lib/study";
 
-/** Quizzes of a course module: generate one with AI from the module's materials. */
-export function ModuleQuizzes({ moduleId }: { moduleId: string }) {
-  const [items, setItems] = useState<QuizSummary[]>([]);
+/** Quizzes of a course module: generate one with AI from the module's materials.
+ *  The quizzes arrive from the page, which asks for the whole course in one request:
+ *  one per module meant 19 of them on a course this size, all to draw a button. */
+export function ModuleQuizzes({
+  moduleId,
+  items,
+  onChanged,
+}: {
+  moduleId: string;
+  items: QuizSummary[];
+  onChanged: () => void;
+}) {
   const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(() => api<QuizSummary[]>(`/api/quizzes?module_id=${moduleId}`).then(setItems).catch(() => {}), [moduleId]);
-  useEffect(() => { load(); }, [load]);
-  const generating = items.some((q) => q.status === "generating");
-  useEffect(() => {
-    if (!generating) return;
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [generating, load]);
+  const [busy, setBusy] = useState(false);
+  const generating = busy || items.some((q) => q.status === "generating");
 
   async function create() {
     setErr(null);
+    setBusy(true);
     try {
       await api(`/api/modules/${moduleId}/quizzes`, { method: "POST" });
-      load();
-    } catch (e) { setErr(e instanceof ApiError ? e.message : "Error."); }
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Error.");
+    } finally {
+      setBusy(false);
+    }
   }
   const best = (q: QuizSummary) => Math.max(...q.attempts.map((a) => a.score ?? 0), 0);
 
