@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Header } from "@/components/Header";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { money } from "@/lib/chapters";
 import { clock } from "@/lib/knowledge";
 import { useMe } from "@/lib/useMe";
 
@@ -20,6 +21,11 @@ type Line = {
   /** Who speaks, when the voices were told apart (see «Quién habla» in the source). */
   speaker: string | null; speaker_name: string | null;
 };
+/** How much of this version is translated, and what the rest would cost. */
+type Translation = {
+  language: string; segments: number; translated: number; running: string | null;
+  estimate: { segments: number; lines: number; cost_usd: number | null };
+};
 
 /** Plays an audio/video source from the cited second, with its timed transcript. */
 function Player() {
@@ -31,14 +37,33 @@ function Player() {
   const [lines, setLines] = useState<Line[]>([]);
   const [now, setNow] = useState(startMs);
   const [ytStart, setYtStart] = useState({ ms: startMs, auto: false });
+  // The transcript is the language of the audio; a translation is read beside it.
+  const [spanish, setSpanish] = useState(false);
+  const [tr, setTr] = useState<Translation | null>(null);
+  const [trMsg, setTrMsg] = useState<string | null>(null);
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const active = useRef<HTMLDivElement>(null);
 
   const version = src?.versions.find((v) => v.id === params.get("v")) ?? src?.versions.at(-1);
+  const translatedCount = tr?.translated ?? 0;
   useEffect(() => { if (user) api<Source>(`/api/sources/${id}`).then(setSrc); }, [user, id]);
   useEffect(() => {
-    if (version) api<Line[]>(`/api/sources/${id}/versions/${version.id}/transcript`).then(setLines);
+    if (!version) return;
+    const q = spanish ? "?language=es" : "";
+    api<Line[]>(`/api/sources/${id}/versions/${version.id}/transcript${q}`).then(setLines);
+    // `translated` grows while a translation runs: the lines are fetched again with it
+  }, [id, version, spanish, translatedCount]);
+  const loadTr = useCallback(() => {
+    if (!version) return;
+    api<Translation>(`/api/sources/${id}/versions/${version.id}/translation?language=es`)
+      .then(setTr).catch(() => {});
   }, [id, version]);
+  useEffect(() => { if (version) loadTr(); }, [version, loadTr]);
+  useEffect(() => {
+    if (!tr?.running) return;
+    const t = setInterval(loadTr, 5000);
+    return () => clearInterval(t);
+  }, [tr?.running, loadTr]);
   useEffect(() => { active.current?.scrollIntoView({ block: "center" }); }, [lines.length]);
 
   if (!src || !version) return <main><Header user={user} /><p className="muted">Cargando…</p></main>;
@@ -79,7 +104,43 @@ function Player() {
       )}
       {startMs > 0 && <p className="muted">Cita en {clock(startMs)}.</p>}
       {yt && <p className="muted"><a href={`${src.url}&t=${Math.floor(now / 1000)}s`} target="_blank" rel="noopener noreferrer">Abrir en YouTube</a></p>}
-      <h2>Transcripción</h2>
+      <div className="row" style={{ alignItems: "baseline" }}>
+        <h2 style={{ marginBottom: 0 }}>Transcripción</h2>
+        {tr && tr.segments > 0 && (
+          <span className="row" style={{ gap: 8 }}>
+            {tr.translated > 0 && (
+              <label className="muted" style={{ margin: 0, fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 4 }}>
+                <input type="checkbox" style={{ width: "auto" }} checked={spanish}
+                  onChange={(e) => setSpanish(e.target.checked)} />
+                En español{tr.translated < tr.segments ? ` (${tr.translated}/${tr.segments})` : ""}
+              </label>
+            )}
+            {tr.running ? (
+              <span className="muted" style={{ fontSize: "0.85rem" }}>Traduciendo…</span>
+            ) : tr.estimate.segments > 0 && (
+              <button onClick={async () => {
+                setTrMsg(null);
+                try {
+                  await api(`/api/sources/${id}/versions/${version.id}/translation`,
+                    { method: "POST", body: JSON.stringify({ language: "es" }) });
+                  setTrMsg("Traduciendo en segundo plano; aparecerá aquí al terminar.");
+                  loadTr();
+                } catch (e) { setTrMsg(e instanceof ApiError ? e.message : "Error."); }
+              }}>
+                {tr.translated > 0 ? "Traducir lo que falta" : "Traducir al español"}
+                {tr.estimate.cost_usd != null ? ` (${money(tr.estimate.cost_usd)})` : ""}
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {trMsg && <p className="muted" style={{ fontSize: "0.85rem" }}>{trMsg}</p>}
+      {spanish && (
+        <p className="muted" style={{ fontSize: "0.85rem", marginTop: 0 }}>
+          Traducción para leer. Las citas siguen apuntando al original: son las palabras
+          exactas del ponente.
+        </p>
+      )}
       {lines.some((l) => l.speaker) ? (
         <p className="muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
           Cada línea dice quién habla. Los nombres se ponen en «Quién habla», en la{" "}

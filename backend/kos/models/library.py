@@ -174,6 +174,35 @@ class SourceSegment(Base):
     tsv: Mapped[Any] = mapped_column(TSVECTOR, Computed(TSV_EXPR, persisted=True))
 
 
+class SegmentTranslation(Base):
+    """A fragment translated into another language, stored BESIDE the original.
+
+    The original is never replaced: a citation has to be the source's own words, and
+    ``locate_quote`` checks every quote character by character against the fragment's
+    text. The translation is only for reading (an English course read in Spanish), so
+    nothing cites it.
+
+    ``lines`` holds one string per entry of the fragment's ``loc_timeline``, so the
+    player can show the translation keeping the timestamps; a fragment with no timeline
+    (a document) has a single line with the whole text.
+    """
+
+    __tablename__ = "segment_translations"
+    __table_args__ = (UniqueConstraint("segment_id", "language"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    segment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("source_segments.id", ondelete="CASCADE"), nullable=False
+    )
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    lines: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False, default="ai")
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_runs.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created_at_col()
+
+
 class SegmentEmbedding(Base):
     """Vector of a segment for semantic search. ``model`` records which model made
     it: vectors from different models are never compared."""
