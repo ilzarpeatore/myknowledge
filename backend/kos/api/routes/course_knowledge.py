@@ -157,9 +157,7 @@ async def _start(db, scope: Scope, ident: uuid.UUID) -> dict[str, Any]:
             skipped.append({"source_id": str(s.id), "title": s.title, "why": "sin contenido"})
             continue
         if s.status != SourceStatus.ready:
-            skipped.append(
-                {"source_id": str(s.id), "title": s.title, "why": "texto sin procesar"}
-            )
+            skipped.append({"source_id": str(s.id), "title": s.title, "why": "texto sin procesar"})
             continue
         if await kx.in_flight(db, version.id):
             skipped.append({"source_id": str(s.id), "title": s.title, "why": "ya en curso"})
@@ -180,12 +178,14 @@ async def _start(db, scope: Scope, ident: uuid.UUID) -> dict[str, Any]:
         note_estimate(job, est)
         if est.get("cost_usd"):
             total += est["cost_usd"]
-        started.append({
-            "source_id": str(s.id),
-            "title": s.title,
-            "job_id": str(job.id),
-            "usd": est.get("cost_usd"),
-        })
+        started.append(
+            {
+                "source_id": str(s.id),
+                "title": s.title,
+                "job_id": str(job.id),
+                "usd": est.get("cost_usd"),
+            }
+        )
     table = {"lesson": "lessons", "module": "course_modules", "course": "courses"}[scope]
     db.add(
         AuditLog(
