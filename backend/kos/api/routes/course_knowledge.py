@@ -10,11 +10,13 @@ import uuid
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from kos.ai.calibration import note_estimate
 from kos.api.deps import DbDep, UserDep
 from kos.knowledge import extraction as kx
+from kos.knowledge.pages import BODY_MAX, MAX_PROPOSALS
 from kos.models import (
     AuditLog,
     Course,
@@ -22,10 +24,12 @@ from kos.models import (
     CourseModule,
     KnowledgeExtraction,
     Lesson,
+    ModulePageRevision,
     SourceStatus,
     SourceVersion,
 )
 from kos.study import knowledge_view as kv
+from kos.study import module_pages as mp
 
 router = APIRouter(prefix="/api", tags=["course-knowledge"])
 
@@ -213,3 +217,106 @@ async def start_module_extraction(module_id: uuid.UUID, db: DbDep, _: UserDep):
 @router.post("/courses/{course_id}/knowledge-extraction", status_code=status.HTTP_202_ACCEPTED)
 async def start_course_extraction(course_id: uuid.UUID, db: DbDep, _: UserDep):
     return await _start(db, "course", course_id)
+
+
+# ---- the written page of a module -----------------------------------------------------
+# The list of concepts says what a module touches; the page explains what it teaches as
+# a whole. Written from the claims already extracted (short, cited) and never from the
+# transcripts again: a module costs cents instead of re-reading gigabytes.
+
+
+async def _module(db, module_id: uuid.UUID) -> CourseModule:
+    m = await db.get(CourseModule, module_id)
+    if m is None:
+        raise _404("módulo")
+    return m
+
+
+async def _revision(db, m: CourseModule, revision_id: uuid.UUID) -> ModulePageRevision:
+    r = await db.get(ModulePageRevision, revision_id)
+    if r is None or r.module_id != m.id:
+        raise _404("versión")
+    return r
+
+
+@router.get("/modules/{module_id}/page")
+async def module_page(module_id: uuid.UUID, db: DbDep, _: UserDep):
+    return await mp.overview(db, await _module(db, module_id))
+
+
+@router.get("/modules/{module_id}/page/estimate")
+async def module_page_estimate(module_id: uuid.UUID, db: DbDep, _: UserDep):
+    return await mp.estimate(db, await _module(db, module_id))
+
+
+class PageIn(BaseModel):
+    body: str = Field(max_length=BODY_MAX)
+    # the version you edited: its citations are what the [n] marks refer to
+    base_id: uuid.UUID | None = None
+
+
+@router.put("/modules/{module_id}/page")
+async def write_module_page(module_id: uuid.UUID, body: PageIn, db: DbDep, _: UserDep):
+    m = await _module(db, module_id)
+    base = await _revision(db, m, body.base_id) if body.base_id else None
+    try:
+        r = await mp.write(db, m, body.body, base)
+    except mp.PageError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    await db.commit()
+    return mp.out(r)
+
+
+@router.post("/modules/{module_id}/page/generate", status_code=status.HTTP_202_ACCEPTED)
+async def generate_module_page(module_id: uuid.UUID, db: DbDep, _: UserDep):
+    m = await _module(db, module_id)
+    if await mp.generating(db, m.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "ya se está redactando la página")
+    data = await mp.overview(db, m)
+    if not data["can_generate"]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"hacen falta al menos {mp.MIN_CLAIMS} afirmaciones del módulo para redactar su "
+            "página: extrae primero el conocimiento de sus materiales",
+        )
+    if len(data["proposals"]) >= MAX_PROPOSALS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "revisa o descarta las propuestas que ya tienes antes de pedir otra",
+        )
+    est = await mp.estimate(db, m)
+    job = mp.page_job(m.id)
+    note_estimate(job, est)
+    db.add(job)
+    await db.commit()
+    return {"job_id": str(job.id), "estimate": est}
+
+
+class AcceptIn(BaseModel):
+    body: str | None = Field(default=None, max_length=BODY_MAX)
+
+
+@router.post("/modules/{module_id}/page/{revision_id}/accept")
+async def accept_module_page(
+    module_id: uuid.UUID, revision_id: uuid.UUID, body: AcceptIn, db: DbDep, _: UserDep
+):
+    m = await _module(db, module_id)
+    r = await _revision(db, m, revision_id)
+    try:
+        await mp.accept(db, r, body.body)
+    except mp.PageError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    await db.commit()
+    return mp.out(r)
+
+
+@router.post("/modules/{module_id}/page/{revision_id}/reject")
+async def reject_module_page(module_id: uuid.UUID, revision_id: uuid.UUID, db: DbDep, _: UserDep):
+    m = await _module(db, module_id)
+    r = await _revision(db, m, revision_id)
+    try:
+        await mp.reject(db, r)
+    except mp.PageError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    await db.commit()
+    return mp.out(r)

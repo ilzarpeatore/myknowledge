@@ -48,13 +48,15 @@ function Body({ rev, prefix }: { rev: Rev; prefix: string }) {
   );
 }
 
-/** The concept's written page: what the library says about it, every paragraph cited. */
-export function ConceptPage({ entityId }: { entityId: string }) {
+/** A written page: what the library says about its subject, every paragraph cited.
+ *  The same machinery serves a concept and a course module; only the base path and the
+ *  noun change (`/api/entities/<id>/page`, `/api/modules/<id>/page`). */
+export function WrittenPage({ base, subject }: { base: string; subject: "concepto" | "módulo" }) {
   const [o, setO] = useState<Overview | null>(null);
   const [est, setEst] = useState<Estimate | null>(null);
   const [editing, setEditing] = useState<{ body: string; base?: string; proposal?: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = useCallback(() => api<Overview>(`/api/entities/${entityId}/page`).then(setO).catch(() => {}), [entityId]);
+  const load = useCallback(() => api<Overview>(base).then(setO).catch(() => {}), [base]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!o?.generating) return;
@@ -66,19 +68,19 @@ export function ConceptPage({ entityId }: { entityId: string }) {
     try { await fn(); setMsg({ ok: true, text: ok }); setEditing(null); setEst(null); await load(); }
     catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : "Error." }); }
   }
-  const post = (path: string, body?: object) => api(`/api/entities/${entityId}/page${path}`, { method: "POST", body: JSON.stringify(body ?? {}) });
+  const post = (path: string, body?: object) => api(`${base}${path}`, { method: "POST", body: JSON.stringify(body ?? {}) });
 
   if (!o) return null;
   const cur = o.current;
   return (
     <section className="card" style={{ marginBottom: 12 }}>
       <div className="row" style={{ alignItems: "baseline" }}>
-        <h2 style={{ margin: 0 }}>Página del concepto</h2>
+        <h2 style={{ margin: 0 }}>Página del {subject}</h2>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={() => setEditing({ body: cur?.body ?? "", base: cur?.id })}>{cur ? "Editar" : "Escribirla yo"}</button>
           <button disabled={!!o.generating || !o.can_generate}
-            title={o.can_generate ? "La IA la redacta con las afirmaciones del concepto y sus fragmentos; queda como propuesta" : `Hacen falta al menos ${o.min_claims} afirmaciones`}
-            onClick={() => api<Estimate>(`/api/entities/${entityId}/page/estimate`).then(setEst).catch(() => setMsg({ ok: false, text: "No se pudo calcular el coste." }))}>
+            title={o.can_generate ? `La IA la redacta con las afirmaciones del ${subject} y sus fragmentos; queda como propuesta` : `Hacen falta al menos ${o.min_claims} afirmaciones`}
+            onClick={() => api<Estimate>(`${base}/estimate`).then(setEst).catch(() => setMsg({ ok: false, text: "No se pudo calcular el coste." }))}>
             {o.generating ? "Redactando…" : "Redactar con IA"}
           </button>
         </div>
@@ -95,13 +97,13 @@ export function ConceptPage({ entityId }: { entityId: string }) {
 
       {cur ? (
         <div style={{ marginTop: 8 }}>
-          {o.new_claims > 0 && <p className="muted">El concepto tiene {o.new_claims} afirmación(es) nueva(s) desde que se escribió esta página.</p>}
+          {o.new_claims > 0 && <p className="muted">El {subject} tiene {o.new_claims} afirmación(es) nueva(s) desde que se escribió esta página.</p>}
           <Body rev={cur} prefix="pg" />
           <span className="muted" style={{ fontSize: "0.85rem" }}>{ORIGIN[cur.origin]}{cur.edited ? " · editada por ti" : ""} · desde el {new Date(cur.decided_at ?? cur.created_at).toLocaleDateString("es-ES")}</span>
         </div>
       ) : !editing && (
         <p className="muted">
-          Todavía no hay página. Es un texto que explica el concepto con lo que dicen tus fuentes, cada párrafo con su cita.
+          Todavía no hay página. Es un texto que explica el {subject} con lo que dicen tus fuentes, cada párrafo con su cita.
           {o.can_generate ? " Pide una propuesta a la IA o escríbela tú." : ` Cuando tenga al menos ${o.min_claims} afirmaciones podrás pedírsela a la IA; mientras, puedes escribirla tú.`}
         </p>
       )}
@@ -114,7 +116,7 @@ export function ConceptPage({ entityId }: { entityId: string }) {
           <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
             <button disabled={!editing.body.trim()} onClick={() => editing.proposal
               ? act(() => post(`/${editing.proposal}/accept`, { body: editing.body }), "Propuesta aceptada con tus cambios.")
-              : act(() => api(`/api/entities/${entityId}/page`, { method: "PUT", body: JSON.stringify({ body: editing.body, base_id: editing.base ?? null }) }), "Página guardada.")}>
+              : act(() => api(base, { method: "PUT", body: JSON.stringify({ body: editing.body, base_id: editing.base ?? null }) }), "Página guardada.")}>
               {editing.proposal ? "Aceptar con estos cambios" : "Guardar página"}
             </button>
             <button onClick={() => setEditing(null)}>Cancelar</button>
@@ -128,7 +130,7 @@ export function ConceptPage({ entityId }: { entityId: string }) {
           {p.note && <p className="muted" style={{ fontSize: "0.85rem" }}>Nota: {p.note}</p>}
           <Body rev={p} prefix={`p${p.id.slice(0, 6)}`} />
           <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
-            <button onClick={() => act(() => post(`/${p.id}/accept`), "Propuesta aceptada: es la página del concepto.")}>Aceptar</button>
+            <button onClick={() => act(() => post(`/${p.id}/accept`), `Propuesta aceptada: es la página del ${subject}.`)}>Aceptar</button>
             <button onClick={() => setEditing({ body: p.body, proposal: p.id })}>Editar y aceptar</button>
             <button onClick={() => act(() => post(`/${p.id}/reject`), "Propuesta descartada.")}>Descartar</button>
           </div>

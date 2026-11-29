@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Header } from "@/components/Header";
 import { ModuleQuizzes } from "@/components/ModuleQuizzes";
 import { ScopeKnowledge } from "@/components/ScopeKnowledge";
+import { WrittenPage } from "@/components/WrittenPage";
 import { api, ApiError } from "@/lib/api";
 import { Bar, STATUS, hours, type Course } from "@/lib/learning";
 import type { QuizSummary } from "@/lib/study";
@@ -246,7 +247,12 @@ export default function CoursePage() {
                 <details style={{ marginTop: 8 }} open={know.has(m.id)}
                   onToggle={(e) => setKnowFor(m.id, (e.currentTarget as HTMLDetailsElement).open)}>
                   <summary style={{ cursor: "pointer" }}>Conocimiento de este módulo</summary>
-                  {know.has(m.id) && <ScopeKnowledge scope="module" id={m.id} />}
+                  {know.has(m.id) && (
+                    <>
+                      <ScopeKnowledge scope="module" id={m.id} />
+                      <WrittenPage base={`/api/modules/${m.id}/page`} subject="módulo" />
+                    </>
+                  )}
                 </details>
                 {m.lessons.length > 0 && (
                   <table>

@@ -10,10 +10,12 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -177,3 +179,40 @@ class LessonExplanation(Base):
     score: Mapped[int | None] = mapped_column(Integer)
     ai_run_id: Mapped[uuid.UUID | None] = _fk("ai_runs.id", "SET NULL")
     created_at: Mapped[datetime] = created_at_col()
+
+
+class ModulePageRevision(Base):
+    """The written page of a module, built from the claims of its lessons' materials:
+    one revision per version.
+
+    The same shape as ``concept_page_revisions`` and for the same reason: Markdown with
+    ``[n]`` marks pointing at ``citations[n-1]``, each a quote verified in its fragment;
+    the AI proposes, the user accepts (as is or edited) or writes their own, and the
+    earlier ones stay as history. It says what the module *teaches as a whole*, which no
+    single lesson says; the knowledge itself is not stored here, it stays in the claims.
+    """
+
+    __tablename__ = "module_page_revisions"
+    __table_args__ = (
+        Index(
+            "uq_module_page_current",
+            "module_id",
+            unique=True,
+            postgresql_where="status = 'current'",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    module_id: Mapped[uuid.UUID] = _fk("course_modules.id", "CASCADE", nullable=False, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    # the claims it was written from (a snapshot, to say when the module has grown since)
+    claim_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False)  # user|ai|mcp
+    # proposed | current | replaced | rejected
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="proposed")
+    note: Mapped[str | None] = mapped_column(Text)
+    edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_run_id: Mapped[uuid.UUID | None] = _fk("ai_runs.id", "SET NULL")
+    created_at: Mapped[datetime] = created_at_col()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
