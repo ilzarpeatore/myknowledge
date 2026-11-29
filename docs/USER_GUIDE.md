@@ -180,6 +180,8 @@ En **Importar** (menú «Fuentes») traes lo que ya tienes en otros programas. S
 - Puedes cambiar el modelo de cada tipo de tarea sin tocar código.
 - La IA es opcional: biblioteca, búsqueda, conceptos manuales, tarjetas automáticas, repaso y lagunas funcionan sin ella.
 
+- **Calibración** (IA → Calibración): dice si los umbrales (posibles duplicados, enlaces entre fuentes) encajan con lo que tú aceptas y rechazas en Revisión, y si el coste real de cada tarea se parece a lo que se estimó. Cómo hacer una prueba con tu material: docs/CALIBRATION.md.
+
 ## 9. Usar tu biblioteca desde Claude (MCP)
 En **IA → Conectar Claude (MCP)** crea un token y copia el comando para Claude Code (o la configuración de Claude Desktop). El trabajo lo hace Claude con tu suscripción, sin gastar API. Hay tres niveles de token:
 - **Solo leer:** buscar, leer fragmentos, conceptos, comparar explicaciones, ver conexiones y lo pendiente de revisar.

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from kos.ai.calibration import note_estimate
 from kos.api.deps import DbDep, UserDep
 from kos.library import chapter_study as study
 from kos.library import chapter_summaries as sums
@@ -232,6 +233,7 @@ async def summarize(chapter_id: uuid.UUID, body: SummarizeIn, db: DbDep, _: User
             "el capítulo es demasiado largo para resumirlo de una vez: divídelo en puntos",
         )
     job = sums.summarize_job(ch.id, body.level)
+    note_estimate(job, est)
     db.add(job)
     db.add(
         AuditLog(

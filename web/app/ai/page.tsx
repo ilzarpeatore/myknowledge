@@ -6,6 +6,7 @@ import { Header } from "@/components/Header";
 import { AnthropicKey } from "@/components/AnthropicKey";
 import { ContactEmail } from "@/components/ContactEmail";
 import { McpTokens } from "@/components/McpTokens";
+import { Calibration } from "@/components/Calibration";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
 
@@ -130,6 +131,8 @@ export default function AiPage() {
         </p>
       </div>
       </details>
+
+      <Calibration taskName={(t) => TASKS[t] ?? t} />
 
       <h2>Últimas llamadas</h2>
       <div className="card table-wrap">

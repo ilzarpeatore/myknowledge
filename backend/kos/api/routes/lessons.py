@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from kos.ai.calibration import note_estimate
 from kos.api.deps import DbDep, UserDep
 from kos.models import (
     AuditLog,
@@ -161,6 +162,7 @@ async def generate_reading(lesson_id: uuid.UUID, db: DbDep, _: UserDep):
     if est["too_long"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "la lección es demasiado larga: divídela")
     job = la.reading_job(lesson.id)
+    note_estimate(job, est)
     db.add(job)
     db.add(
         AuditLog(

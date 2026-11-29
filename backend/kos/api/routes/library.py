@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from kos.ai.calibration import note_estimate
 from kos.api.deps import DbDep, SettingsDep, UserDep
 from kos.library import service
 from kos.library.blobstore import CHUNK, TooLarge, get_store
@@ -571,6 +572,7 @@ async def detect_speakers(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep
             "esta fuente no tiene una transcripción con tiempos: transcríbela primero",
         )
     job = sp.job(version_id)
+    note_estimate(job, estimate)
     db.add(job)
     db.add(
         AuditLog(

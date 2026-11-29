@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from kos.ai.calibration import note_estimate
 from kos.api.deps import DbDep, UserDep
 from kos.knowledge import extraction as kx
 from kos.library import service as library
@@ -65,6 +66,7 @@ async def start_extraction(source_id: uuid.UUID, body: StartIn, db: DbDep, _: Us
     if await kx.in_flight(db, version.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "ya hay una extracción en curso")
     ex, job = await kx.start(db, version, body.restart)
+    note_estimate(job, await kx.estimate(db, version.id, ex.last_ordinal))
     db.add(
         AuditLog(
             actor="user",

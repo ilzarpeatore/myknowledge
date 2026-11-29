@@ -162,6 +162,33 @@ async def _originals(what: str) -> None:
         sys.exit(1)  # those were in the backup: something went wrong
 
 
+async def _calibrate(as_json: bool) -> None:
+    import json
+
+    from kos.ai import calibration
+
+    async with get_sessionmaker()() as db:
+        r = await calibration.report(db)
+    if as_json:
+        print(json.dumps(r, ensure_ascii=False, indent=2, default=str))
+        return
+    print("UMBRALES")
+    for t in r["thresholds"]:
+        extra = f" ({t['decisions']} decisiones tuyas)" if "decisions" in t else ""
+        print(f"- {t['name']}: {t['threshold']}{extra}: {t['verdict']}")
+        if t.get("suggestion") is not None:
+            print(f"    sugerencia: {t['suggestion']}  [{t['where']}]")
+        for b in t.get("buckets", []):
+            print(f"    {b['from']:.2f}-{b['to']:.2f}  sí {b['accepted']:3}  no {b['rejected']:3}")
+    print("\nCOSTE (real frente a estimado)")
+    for c in r["costs"]:
+        print(
+            f"- {c['task']}: {c['runs']} llamadas, {c['cost_usd']:.4f} USD; "
+            f"{c['jobs_with_estimate']} con estimación ({c['estimated_usd']:.4f} estimado, "
+            f"{c['real_usd']:.4f} real): {c['verdict']}"
+        )
+
+
 async def _notify(title: str, text: str) -> None:
     from kos import monitor
 
@@ -202,6 +229,7 @@ def main() -> None:
     tok.add_argument("--propose", action="store_true", help="also allow proposing changes")
     tok.add_argument("--decide", action="store_true", help="also allow accepting/rejecting")
     sub.add_parser("reembed")
+    sub.add_parser("calibrate").add_argument("--json", action="store_true")
     sub.add_parser("ai-check")
     sub.add_parser("verify-quotes")
     sub.add_parser("scan-references")
@@ -221,6 +249,8 @@ def main() -> None:
             s = get_settings()
             download_model(Path(s.embedding_model_dir), s.embedding_onnx_file)
             print(f"embedding model ready in {s.embedding_model_dir}")
+        elif args.cmd == "calibrate":
+            asyncio.run(_calibrate(args.json))
         elif args.cmd == "monitor":
             asyncio.run(_monitor())
         elif args.cmd == "remind":

@@ -249,3 +249,9 @@ No ahora (no descartado): exportar a Anki/Obsidian, captura rápida (Telegram/at
 - [x] 2026-11-29 Mismo artículo en dos fuentes (subido a mano y llegado de Zotero, o la copia de acceso abierto): se detecta si las dos están vinculadas al mismo estudio o muestran el mismo DOI en sus primeras páginas. La página de la fuente lo avisa y «Unir (conservar esta)» archiva la otra y pasa a esta sus subrayados, su lugar en cursos, secciones, ramas, autores, enlaces y estudio. Lo que citaba la otra la sigue citando (su texto se conserva archivado) y se puede restaurar.
 - [x] 2026-11-29 CI nocturna `Formatos (Docling)`: cada noche (y a mano desde Actions) instala el extra de Docling como la imagen del worker y pasa las pruebas de Word, PowerPoint, EPUB y OCR, que en la CI normal se saltan.
 - [ ] Dos copias del mismo artículo sin DOI impreso ni estudio vinculado no se detectan (el contenido distinto de dos PDF no se compara).
+
+## Calibración (2026-11-29)
+- [x] 2026-11-29 Informe de calibración (IA → Calibración, `GET /api/ai/calibration`, `kos calibrate [--json]`): cada umbral con propuestas que decides (duplicados por significado, por nombre y de la extracción; enlaces entre fuentes) se mide con tus aceptaciones y rechazos por tramos de puntuación, y dice si subirlo, bajarlo o dejarlo. Las decisiones que toma la IA se cuentan aparte. Los umbrales sin decisiones se listan con cómo comprobarlos a mano.
+- [x] 2026-11-29 Cada trabajo de IA guarda la estimación que se mostró antes de lanzarlo (extracción, resumen de capítulo, lectura de lección, quién habla, definiciones en lote); el informe la compara con el coste real de sus llamadas.
+- [ ] 👤📄🔑 Hacer la prueba con material real siguiendo docs/CALIBRATION.md y pasarme `kos calibrate --json` para ajustar las constantes.
+- [ ] Buscar duplicados, clasificar conceptos, comparar explicaciones y cuestionarios aún no guardan estimación por trabajo (su coste real sí sale en el informe).

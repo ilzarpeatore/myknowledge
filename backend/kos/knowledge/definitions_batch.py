@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kos.ai.calibration import note_estimate
 from kos.knowledge import definitions as defs
 from kos.knowledge.definitions_ai import SEARCH_FRAGMENTS
 from kos.library.disciplines import with_descendants
@@ -196,7 +197,10 @@ async def start(
         raise BatchError("no hay conceptos sin definición que pedir")
     plan = await estimate(db, chosen)
     for entity in chosen:
-        db.add(defs.define_job(entity.id))
+        j = defs.define_job(entity.id)
+        if plan.get("cost_usd") is not None:
+            note_estimate(j, plan["cost_usd"] / len(chosen))
+        db.add(j)
     db.add(
         AuditLog(
             actor="user",

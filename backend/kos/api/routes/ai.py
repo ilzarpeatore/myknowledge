@@ -207,3 +207,12 @@ async def test_credentials(db: DbDep, _: UserDep):
         "model": run.model_served if run else None,
         "cost_usd": str(run.cost_usd) if run else None,
     }
+
+
+@router.get("/calibration")
+async def calibration_report(db: DbDep, _: UserDep):
+    """Thresholds measured against your decisions in Revisión, and real vs estimated
+    cost per AI task. Read-only."""
+    from kos.ai import calibration
+
+    return await calibration.report(db)
