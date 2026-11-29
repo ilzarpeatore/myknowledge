@@ -45,6 +45,7 @@ from kos.models.learning import (
     LessonPart,
     LessonProgress,
     LessonReading,
+    ModulePageRevision,
     Program,
 )
 from kos.models.library import (
@@ -81,6 +82,7 @@ __all__ = [
     "SourceSpeaker",
     "PublicationAuthor",
     "ConceptPageRevision",
+    "ModulePageRevision",
     "EntityDefinition",
     "PdfAnnotation",
     "SourceAuthor",

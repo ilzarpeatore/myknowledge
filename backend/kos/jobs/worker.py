@@ -237,6 +237,7 @@ def main(lanes: list[str] | None = None) -> None:
     import kos.references.service  # noqa: F401
     import kos.study.ai_jobs  # noqa: F401
     import kos.study.lesson_ai  # noqa: F401
+    import kos.study.module_pages_ai  # noqa: F401
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     asyncio.run(run_forever(lanes))

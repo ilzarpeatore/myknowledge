@@ -7,7 +7,7 @@ import { Comparison, QUALITY } from "@/components/Comparison";
 import { ConceptCards } from "@/components/ConceptCards";
 import { ConceptSources } from "@/components/ConceptSources";
 import { Consensus } from "@/components/Consensus";
-import { ConceptPage as WrittenPage } from "@/components/ConceptPage";
+import { WrittenPage } from "@/components/WrittenPage";
 import { Definition } from "@/components/Definition";
 import { SeeAlso } from "@/components/SeeAlso";
 import { ClaimStudyStatus, loadStudyStatus, StudySummary } from "@/components/StudyChecks";
@@ -148,7 +148,7 @@ export default function ConceptPage() {
         <p className="card">Este concepto se fusionó en <Link href={`/concepts/${d.merged_into.slug}`}>{d.merged_into.name}</Link>.</p>
       )}
       <div id="definicion">{d.status === "merged" ? (d.short_definition && <p>{d.short_definition}</p>) : <Definition entityId={d.id} />}</div>
-      {d.status !== "merged" && <div id="pagina"><WrittenPage entityId={d.id} /></div>}
+      {d.status !== "merged" && <div id="pagina"><WrittenPage base={`/api/entities/${d.id}/page`} subject="concepto" /></div>}
       {d.status === "proposed" && (
         <p className="card row" style={{ justifyContent: "flex-start", gap: 8 }}>
           <span>Concepto propuesto: revísalo antes de darlo por bueno.</span>
