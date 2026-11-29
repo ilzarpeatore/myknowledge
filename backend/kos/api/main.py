@@ -20,6 +20,7 @@ from kos.api.routes import (
     learning,
     lessons,
     library,
+    pages,
     people,
     queries,
     references,
@@ -102,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(references.router)
     app.include_router(analysis.router)
     app.include_router(definitions.router)
+    app.include_router(pages.router)
     app.include_router(people.router)
     app.include_router(annotations.router)
     app.include_router(chapters.router)

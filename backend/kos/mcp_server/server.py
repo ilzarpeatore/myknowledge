@@ -419,6 +419,28 @@ def build(settings: Settings) -> MCPServer:
             return _slim(_trim_quotes(await compare.comparison(db, e.id)))
 
     @mcp.tool(annotations=READ)
+    async def concept_page(concept: str) -> dict[str, Any]:
+        """The written page of a concept that the user accepted: Markdown with [n] marks
+        pointing at ``citations`` (literal quotes from the user's fragments). Empty if
+        it has none yet. Proposals waiting for the user are not included."""
+        from kos.knowledge import pages
+
+        async with sm() as db:
+            e = await _entity(db, concept)
+            cur = await pages.current(db, e.id)
+            if cur is None:
+                return {"concept": e.canonical_name, "page": None}
+            return {
+                "concept": e.canonical_name,
+                "page": cur.body,
+                "citations": [
+                    {k: c.get(k) for k in ("segment_id", "quote", "source_title", "page")}
+                    for c in cur.citations or []
+                ],
+                "origin": cur.origin,
+            }
+
+    @mcp.tool(annotations=READ)
     async def knowledge_types() -> dict[str, Any]:
         """Valid concept types and relationship types for the propose_* tools."""
         async with sm() as db:

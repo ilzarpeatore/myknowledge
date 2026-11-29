@@ -255,3 +255,9 @@ No ahora (no descartado): exportar a Anki/Obsidian, captura rápida (Telegram/at
 - [x] 2026-11-29 Cada trabajo de IA guarda la estimación que se mostró antes de lanzarlo (extracción, resumen de capítulo, lectura de lección, quién habla, definiciones en lote); el informe la compara con el coste real de sus llamadas.
 - [ ] 👤📄🔑 Hacer la prueba con material real siguiendo docs/CALIBRATION.md y pasarme `kos calibrate --json` para ajustar las constantes.
 - [ ] Buscar duplicados, clasificar conceptos, comparar explicaciones y cuestionarios aún no guardan estimación por trabajo (su coste real sí sale en el informe).
+
+## Página de cada concepto (2026-11-29)
+- [x] 2026-11-29 Página redactada de cada concepto (migración 0038, `concept_page_revisions`): la IA (tarea «synthesize», «Redactar páginas») la escribe solo con las afirmaciones del concepto y sus fragmentos, por apartados y con cada párrafo citado; las citas se comprueban literalmente, las repetidas se unen y los párrafos sin cita se cuentan en la nota y se marcan al leer. Propuesta → aceptar, editar y aceptar o descartar; escribirla o editarla tú (las marcas [n] se renumeran); historial con «Recuperar»; aviso de afirmaciones nuevas desde que se escribió. Coste previo y estimación guardada para la calibración. Las citas siguen a su texto al volver a extraer una fuente. Lectura por MCP (`concept_page`).
+- [ ] 🔑📄 Probar «Redactar con IA» con un concepto real con muchas afirmaciones: tono, longitud y cuántos párrafos quedan sin cita.
+- [ ] Al fusionar dos conceptos, la página del que desaparece no pasa al otro (queda en el historial del fusionado; se puede copiar a mano).
+- [ ] Claude no puede proponer páginas por MCP (solo leerlas).

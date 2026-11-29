@@ -7,6 +7,7 @@ import { Comparison, QUALITY } from "@/components/Comparison";
 import { ConceptCards } from "@/components/ConceptCards";
 import { ConceptSources } from "@/components/ConceptSources";
 import { Consensus } from "@/components/Consensus";
+import { ConceptPage as WrittenPage } from "@/components/ConceptPage";
 import { Definition } from "@/components/Definition";
 import { SeeAlso } from "@/components/SeeAlso";
 import { ClaimStudyStatus, loadStudyStatus, StudySummary } from "@/components/StudyChecks";
@@ -138,7 +139,7 @@ export default function ConceptPage() {
       </div>
       {d.status !== "merged" && (
         <nav className="toc" aria-label="En esta página">
-          <a href="#definicion">Definición</a><a href="#afirmaciones">Afirmaciones</a><a href="#consenso">Consenso</a>
+          <a href="#definicion">Definición</a><a href="#pagina">Página</a><a href="#afirmaciones">Afirmaciones</a><a href="#consenso">Consenso</a>
           <a href="#comparar">Comparar</a><a href="#relaciones">Relaciones</a><a href="#tarjetas">Tarjetas</a>
           <a href="#aparece">Dónde aparece</a><a href="#mas">Nombres, ramas y fusión</a>
         </nav>
@@ -147,6 +148,7 @@ export default function ConceptPage() {
         <p className="card">Este concepto se fusionó en <Link href={`/concepts/${d.merged_into.slug}`}>{d.merged_into.name}</Link>.</p>
       )}
       <div id="definicion">{d.status === "merged" ? (d.short_definition && <p>{d.short_definition}</p>) : <Definition entityId={d.id} />}</div>
+      {d.status !== "merged" && <div id="pagina"><WrittenPage entityId={d.id} /></div>}
       {d.status === "proposed" && (
         <p className="card row" style={{ justifyContent: "flex-start", gap: 8 }}>
           <span>Concepto propuesto: revísalo antes de darlo por bueno.</span>

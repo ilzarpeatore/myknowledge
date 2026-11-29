@@ -148,6 +148,7 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
     )
     assert (
         "KINDS ['ai.query', 'analysis.check_entity', 'chapter.summarize', 'concept.define', "
+        "'concept.page', "
         "'concepts.classify', 'concepts.find_duplicates', 'concepts.judge_duplicates', "
         "'concepts.propose_families', "
         "'entity.compare', 'entity.propose_relationships', 'lesson.feedback', "
@@ -163,3 +164,4 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
     ai_only = out.stdout.split("LANES None ", 1)[1]
     assert "'source.extract'" not in ai_only and "'source.embed'" not in ai_only
     assert "'source.extract_knowledge'" in ai_only and "'source.speakers'" in ai_only
+    assert "'concept.page'" in ai_only

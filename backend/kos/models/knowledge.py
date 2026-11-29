@@ -413,3 +413,36 @@ class EntityDefinition(Base):
     ai_run_id: Mapped[uuid.UUID | None] = _fk("ai_runs.id", "SET NULL")
     created_at: Mapped[datetime] = created_at_col()
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConceptPageRevision(Base):
+    """The written page of a concept, built from its claims: one revision per version.
+    ``body`` is Markdown («## » headings, paragraphs) with ``[n]`` marks pointing at
+    ``citations[n-1]``, each a quote verified in its fragment. Like definitions: AI and
+    MCP propose, the user accepts (as is or edited) or writes; the earlier ones stay as
+    history and can be brought back."""
+
+    __tablename__ = "concept_page_revisions"
+    __table_args__ = (
+        Index(
+            "uq_concept_page_current",
+            "entity_id",
+            unique=True,
+            postgresql_where="status = 'current'",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    entity_id: Mapped[uuid.UUID] = _fk("entities.id", "CASCADE", nullable=False, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    # the claims it was written from (a snapshot, to say when the concept has grown since)
+    claim_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False)  # user|ai|mcp
+    # proposed | current | replaced | rejected
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="proposed")
+    note: Mapped[str | None] = mapped_column(Text)
+    edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_run_id: Mapped[uuid.UUID | None] = _fk("ai_runs.id", "SET NULL")
+    created_at: Mapped[datetime] = created_at_col()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

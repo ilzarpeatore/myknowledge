@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kos.knowledge.extraction import locate_quote
 from kos.models import (
     ChapterSummary,
+    ConceptPageRevision,
     EntityAlias,
     EntityDefinition,
     Evidence,
@@ -44,6 +45,7 @@ OFFSET_KEPT = 2_000_000
 # JSON columns of AI texts that may hold fragment ids.
 JSON_COLUMNS = (
     (EntityDefinition, EntityDefinition.citations),
+    (ConceptPageRevision, ConceptPageRevision.citations),
     (ChapterSummary, ChapterSummary.content),
     (LessonReading, LessonReading.content),
 )

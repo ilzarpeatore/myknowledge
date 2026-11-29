@@ -16,6 +16,7 @@ from kos.models.jobs import Job, JobStatus, SystemEvent, WorkerHeartbeat
 from kos.models.knowledge import (
     Claim,
     ClaimEntity,
+    ConceptPageRevision,
     Contradiction,
     Discipline,
     Entity,
@@ -79,6 +80,7 @@ __all__ = [
     "AppSetting",
     "SourceSpeaker",
     "PublicationAuthor",
+    "ConceptPageRevision",
     "EntityDefinition",
     "PdfAnnotation",
     "SourceAuthor",
