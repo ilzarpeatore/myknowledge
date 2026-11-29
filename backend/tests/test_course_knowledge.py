@@ -222,9 +222,12 @@ async def test_a_course_built_from_the_chapters_of_one_document_is_not_empty(aut
     await claim_about(db, s["id"], "Ciclo de estiramiento-acortamiento", "Almacena energia.")
 
     mod = (await auth_client.get(f"/api/modules/{m['id']}/knowledge")).json()
+    # UNA afirmacion en el modulo, aunque las dos lecciones lean ese mismo fragmento:
+    # se cuentan afirmaciones distintas, no una suma por leccion
     assert mod["claims"] == 1 and len(mod["concepts"]) == 1
-    # aparece en las dos lecciones, porque las dos leen ese fragmento
     assert sorted(mod["concepts"][0]["lessons"]) == sorted([l1["id"], l2["id"]])
+    por_leccion = {x["id"]: x for x in mod["lessons"]}
+    assert por_leccion[l1["id"]]["claims"] == 1 and por_leccion[l2["id"]]["claims"] == 1
     # y el material del que salen los capitulos esta en la lista, para poder extraerlo
     assert mod["materials"]["total"] == 1
     assert mod["materials"]["items"][0]["title"] == s["title"]

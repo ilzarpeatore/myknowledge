@@ -58,8 +58,8 @@ def concepts_query():
 
 
 async def lesson_fragments(
-    db: AsyncSession, lessons: list[Lesson]
-) -> dict[uuid.UUID, set[uuid.UUID]]:
+    db: AsyncSession, lessons: list[Lesson], course_id: uuid.UUID | None = None
+) -> dict[uuid.UUID | None, set[uuid.UUID]]:
     """The fragments each lesson actually covers.
 
     Two ways to build a course, and both have to count. With one file per lesson the
@@ -70,15 +70,13 @@ async def lesson_fragments(
     """
     from kos.study import lessons as ls
 
-    out: dict[uuid.UUID, set[uuid.UUID]] = {lsn.id: set() for lsn in lessons}
-    if not lessons:
-        return out
+    out: dict[uuid.UUID | None, set[uuid.UUID]] = {lsn.id: set() for lsn in lessons}
     rows = (
         await db.execute(
             select(CourseMaterial.lesson_id, SourceSegment.id)
             .join(SourceVersion, SourceVersion.source_id == CourseMaterial.source_id)
             .join(SourceSegment, SourceSegment.source_version_id == SourceVersion.id)
-            .where(CourseMaterial.lesson_id.in_(list(out)))
+            .where(CourseMaterial.lesson_id.in_([lsn.id for lsn in lessons]))
         )
     ).all()
     for lesson_id, segment_id in rows:
@@ -87,17 +85,37 @@ async def lesson_fragments(
         parts = await ls.parts_of(db, lsn.id)
         if parts:
             out[lsn.id].update(seg.id for seg in await ls.segments_of(db, parts))
+    if course_id is not None:
+        # materials of the whole course belong to no lesson: key None
+        rows = (
+            await db.execute(
+                select(SourceSegment.id)
+                .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
+                .join(CourseMaterial, CourseMaterial.source_id == SourceVersion.source_id)
+                .where(
+                    CourseMaterial.course_id == course_id,
+                    CourseMaterial.lesson_id.is_(None),
+                )
+            )
+        ).all()
+        if rows:
+            out[None] = {r[0] for r in rows}
     return out
 
 
 async def concepts_in(
-    db: AsyncSession, by_lesson: dict[uuid.UUID, set[uuid.UUID]]
-) -> list[tuple[uuid.UUID | None, uuid.UUID, str, str, int]]:
-    """``(lesson_id, entity_id, slug, name, claims)`` for those fragments. A claim
-    cited twice in the same lesson counts once."""
-    everything = set().union(*by_lesson.values()) if by_lesson else set()
+    db: AsyncSession, by_lesson: dict[uuid.UUID | None, set[uuid.UUID]]
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+    """The concepts of those fragments, and the split by lesson.
+
+    A claim is counted **once per scope**, not once per lesson: when two lessons read
+    the same chapter of the same document, the module has that one claim, not two.
+    """
+    everything: set[uuid.UUID] = set()
+    for segs in by_lesson.values():
+        everything |= segs
     if not everything:
-        return []
+        return [], {}
     rows = (
         await db.execute(
             select(
@@ -112,20 +130,40 @@ async def concepts_in(
             .where(Evidence.segment_id.in_(everything), Entity.status.in_(("active", "proposed")))
         )
     ).all()
-    where_is: dict[uuid.UUID, list[uuid.UUID]] = {}
+
+    where_is: dict[uuid.UUID, list[uuid.UUID | None]] = {}
     for lesson_id, segs in by_lesson.items():
         for seg in segs:
             where_is.setdefault(seg, []).append(lesson_id)
-    seen: dict[tuple[uuid.UUID, uuid.UUID], set[uuid.UUID]] = {}
-    names: dict[uuid.UUID, tuple[str, str]] = {}
+
+    merged: dict[uuid.UUID, dict[str, Any]] = {}
+    claims_of: dict[uuid.UUID, set[uuid.UUID]] = {}  # entity -> claims
+    per_lesson_claims: dict[uuid.UUID, dict[uuid.UUID, set[uuid.UUID]]] = {}
     for segment_id, eid, slug, name, claim_id in rows:
-        names[eid] = (slug, name)
-        for lesson_id in where_is.get(segment_id, []):
-            seen.setdefault((lesson_id, eid), set()).add(claim_id)
-    return [
-        (lesson_id, eid, names[eid][0], names[eid][1], len(claims))
-        for (lesson_id, eid), claims in seen.items()
-    ]
+        here = where_is.get(segment_id, [])
+        if not here:
+            continue
+        merged.setdefault(eid, {"id": str(eid), "slug": slug, "name": name, "lessons": []})
+        claims_of.setdefault(eid, set()).add(claim_id)
+        for lesson_id in here:
+            if lesson_id is None:
+                continue
+            if str(lesson_id) not in merged[eid]["lessons"]:
+                merged[eid]["lessons"].append(str(lesson_id))
+            per_lesson_claims.setdefault(lesson_id, {}).setdefault(eid, set()).add(claim_id)
+
+    concepts = sorted(
+        ({**e, "claims": len(claims_of[eid])} for eid, e in merged.items()),
+        key=lambda e: (-e["claims"], e["name"]),
+    )
+    per_lesson = {
+        str(lesson_id): {
+            "concepts": len(by_entity),
+            "claims": len({c for claims in by_entity.values() for c in claims}),
+        }
+        for lesson_id, by_entity in per_lesson_claims.items()
+    }
+    return concepts, per_lesson
 
 
 def merge_concepts(rows) -> list[dict[str, Any]]:

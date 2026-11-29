@@ -20,7 +20,6 @@ from kos.knowledge.pages import BODY_MAX, MAX_PROPOSALS
 from kos.models import (
     AuditLog,
     Course,
-    CourseMaterial,
     CourseModule,
     KnowledgeExtraction,
     Lesson,
@@ -80,26 +79,13 @@ async def _resolve(db, scope: Scope, ident: uuid.UUID):
 
 async def _knowledge(db, scope: Scope, ident: uuid.UUID, estimate: bool) -> dict[str, Any]:
     title, course, lessons, where = await _resolve(db, scope, ident)
-    if scope == "course":
-        # Everything hanging from the course, materials of the course included
-        rows = (
-            await db.execute(
-                kv.concepts_query().where(CourseMaterial.course_id == where["course_id"])
-            )
-        ).all()
-    else:
-        # By fragment, so a lesson built from a chapter of a course-wide document counts
-        rows = await kv.concepts_in(db, await kv.lesson_fragments(db, lessons))
-    concepts = kv.merge_concepts(rows)
-
-    # The same split the lists need: the whole scope, and each lesson on its own.
-    per_lesson = {str(lsn.id): {"concepts": 0, "claims": 0} for lsn in lessons}
-    for row in rows:
-        lesson_id, _eid, _slug, _name, claims = row[-5:]
-        entry = per_lesson.get(str(lesson_id)) if lesson_id else None
-        if entry is not None:
-            entry["concepts"] += 1
-            entry["claims"] += claims
+    # By fragment in the three scopes, so a lesson built from a chapter of a
+    # course-wide document counts, and a claim read by two lessons counts once.
+    fragments = await kv.lesson_fragments(db, lessons, where.get("course_id"))
+    concepts, split = await kv.concepts_in(db, fragments)
+    per_lesson = {
+        str(lsn.id): split.get(str(lsn.id), {"concepts": 0, "claims": 0}) for lsn in lessons
+    }
 
     pairs = await kv.materials_of(db, lessons=lessons, **where)
     return {
