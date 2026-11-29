@@ -215,3 +215,48 @@ async def test_an_imported_highlight_becomes_a_claim_with_its_citation(auth_clie
     assert claim["evidence"][0]["quote"].startswith("La fuerza aplicada depende")
     # and the highlight remembers what it became
     assert (await auth_client.get("/api/annotations")).json()["items"][0]["claim_id"]
+
+
+async def test_a_highlight_not_found_as_is_can_be_tied_to_a_fragment_by_hand(auth_client):
+    """A different edition or OCR errors: the Kindle text is not in the PDF as is.
+    The user picks the fragment and the sentence, and then it can be cited."""
+    text = (
+        "# Fuerza\n\nLo que importa es que la fuerza que se aplica depende de la velocidad con"
+        " que se mueve la carga. Esa relación define el carácter del esfuerzo.\n"
+    )
+    r = await auth_client.post(
+        "/api/sources",
+        files={"file": ("libro.md", text.encode())},
+        data={"title": "Fundamentos del entrenamiento de la fuerza", "section": "libros"},
+    )
+    assert r.status_code == 200
+    await run_jobs()
+    await post_highlights(auth_client, CLIPPINGS.encode(), "My Clippings.txt", dry_run=False)
+    item = (await auth_client.get("/api/annotations")).json()["items"][0]
+    aid = item["annotation_id"]
+
+    # the Kindle wording («a la que se desplaza») is not in this edition
+    r = await auth_client.post(
+        f"/api/highlights/{aid}/claim", json={"entity": {"name": "Velocidad PRUEBA"}}
+    )
+    assert r.status_code == 409
+
+    cands = (await auth_client.get(f"/api/highlights/{aid}/candidates")).json()["candidates"]
+    assert cands and "depende de la velocidad" in cands[0]["suggested_quote"]
+    bad = await auth_client.post(
+        f"/api/highlights/{aid}/anchor",
+        json={"segment_id": cands[0]["segment_id"], "quote": "una frase que no está"},
+    )
+    assert bad.status_code == 400
+    ok = await auth_client.post(
+        f"/api/highlights/{aid}/anchor",
+        json={"segment_id": cands[0]["segment_id"], "quote": cands[0]["suggested_quote"]},
+    )
+    assert ok.status_code == 200, ok.text
+
+    r = await auth_client.post(
+        f"/api/highlights/{aid}/claim", json={"entity": {"name": "Velocidad PRUEBA"}}
+    )
+    assert r.status_code == 201, r.text
+    concept = (await auth_client.get(f"/api/entities/{r.json()['concept']['slug']}")).json()
+    assert "depende de la velocidad" in concept["claims"][0]["evidence"][0]["quote"]

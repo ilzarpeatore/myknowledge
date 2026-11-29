@@ -241,12 +241,18 @@ def extract_office(path: Path, fmt: str) -> Extracted:
             block = _block(item, doc)
             if block and prov:
                 slides.setdefault(prov[0].page_no, []).append(block)
-        count = max(slides, default=0)
-        units = [
-            Unit(page_no=None, slide_no=n, text=normalize("\n\n".join(slides.get(n, []))))
-            for n in range(1, count + 1)
-        ]
+        notes = speaker_notes(path)
+        count = max([*slides, *notes], default=0)
+        units = []
+        for n in range(1, count + 1):
+            blocks = list(slides.get(n, []))
+            if notes.get(n):
+                # what the speaker says is often the best part of a slide deck
+                blocks.append(f"Notas del ponente: {notes[n]}")
+            units.append(Unit(page_no=None, slide_no=n, text=normalize("\n\n".join(blocks))))
         info: dict[str, Any] = {"slides": count}
+        if notes:
+            info["slides_with_notes"] = len(notes)
         empty = [u.slide_no for u in units if len(u.text.strip()) < MIN_PAGE_TEXT_CHARS]
         if empty:
             info["slides_without_text"] = empty
@@ -262,3 +268,26 @@ def extract_office(path: Path, fmt: str) -> Extracted:
         info=info,
         markdown=True,
     )
+
+
+def speaker_notes(path: Path) -> dict[int, str]:
+    """The speaker notes of each slide (1-based), which Docling leaves out. Read with
+    python-pptx (installed with Docling), whose XML parser resolves no external
+    entities. Without it, or if the file cannot be read, there are simply no notes."""
+    try:
+        from pptx import Presentation
+    except ImportError:
+        return {}
+    try:
+        prs = Presentation(str(path))
+    except Exception:  # noqa: BLE001 - notes are a bonus: never fail the extraction for them
+        return {}
+    out: dict[int, str] = {}
+    for i, slide in enumerate(prs.slides, start=1):
+        if not slide.has_notes_slide:
+            continue
+        frame = slide.notes_slide.notes_text_frame
+        text = " ".join((frame.text if frame is not None else "").split())
+        if text:
+            out[i] = text[:20_000]
+    return out

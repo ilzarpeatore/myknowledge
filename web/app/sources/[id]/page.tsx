@@ -40,6 +40,8 @@ type Related = {
   courses: { id: string; title: string }[];
 };
 
+type SameWork = { reasons: string[]; sources: { id: string; title: string; created_at: string }[] };
+
 export default function SourcePage() {
   const user = useMe();
   const { id } = useParams<{ id: string }>();
@@ -53,10 +55,12 @@ export default function SourcePage() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [jump, setJump] = useState<{ page: number; quote: string | null; n: number } | null>(null);
+  const [same, setSame] = useState<SameWork[]>([]);
 
   const load = useCallback(async () => {
     setS(await api<Source>(`/api/sources/${id}`));
     setRel(await api<Related>(`/api/sources/${id}/related`));
+    setSame(await api<SameWork[]>(`/api/sources/${id}/same-work`).catch(() => []));
   }, [id]);
   useEffect(() => {
     if (!user) return;
@@ -99,6 +103,23 @@ export default function SourcePage() {
         {s.url && <a href={s.url} target="_blank" rel="noopener noreferrer">Enlace</a>}
         {s.publication_id && <Link href={`/studies/${s.publication_id}`}>Ficha del estudio</Link>}
       </p>
+      {same.map((g, i) => (
+        <div key={i} className="card" style={{ marginBottom: 12, borderColor: "var(--warn, #c90)" }}>
+          <strong>Parece el mismo artículo</strong> ({g.reasons.join("; ")}):
+          <ul style={{ margin: "6px 0" }}>
+            {g.sources.filter((o) => o.id !== s.id).map((o) => (
+              <li key={o.id}>
+                <Link href={`/sources/${o.id}`}>{o.title}</Link>{" "}
+                <span className="muted">(añadida el {new Date(o.created_at).toLocaleDateString("es-ES")})</span>{" "}
+                <button onClick={() => {
+                  if (confirm(`¿Conservar esta fuente y archivar «${o.title}»? Sus subrayados, su lugar en cursos, secciones, ramas y enlaces pasan a esta. Lo que la cita la sigue citando (su texto se conserva archivado) y puedes restaurarla desde el archivo.`))
+                    act(() => api(`/api/sources/${s.id}/join`, { method: "POST", body: JSON.stringify({ other_id: o.id }) }), "Unidas: la otra copia está en el archivo.");
+                }}>Unir (conservar esta)</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
       {editing && (
         <div className="card" style={{ marginBottom: 12 }}>
           <SourceEdit source={s} sections={sections} branches={branches} onBranchesChanged={loadBranches}

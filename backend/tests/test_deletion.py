@@ -125,3 +125,64 @@ async def test_delete_from_the_archive(auth_client, db):
     refs = (await auth_client.get("/api/references")).json()
     assert refs["total"] == 0  # the only mention was in A
     assert get_settings() is not None
+
+
+async def test_concepts_the_ai_proposed_from_a_deleted_source_are_archived(auth_client, db):
+    """Deleting a source must not leave behind empty AI proposals that the next
+    extraction would reuse by name; accepted concepts and those still used stay."""
+    sid = await upload(
+        auth_client, "PRUEBA c.md", "# C\n\nLa fatiga central es del sistema nervioso."
+    )
+    await run_jobs()
+    seg = await db.scalar(
+        select(SourceSegment)
+        .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
+        .where(SourceVersion.source_id == uuid.UUID(sid))
+    )
+    empty = await ks.create_entity(
+        db, type_key="concept", name="Fatiga central PRUEBA", origin="ai"
+    )
+    empty.status = "proposed"
+    mine = await ks.create_entity(
+        db, type_key="concept", name="Sistema nervioso PRUEBA", origin="ai"
+    )
+    mine.status = "active"  # the user accepted it
+    kept = await ks.create_entity(db, type_key="concept", name="Fatiga PRUEBA", origin="ai")
+    kept.status = "proposed"
+    await db.commit()
+    for e in (empty, mine, kept):
+        await ks.add_claim(
+            db,
+            text_=f"Sobre {e.canonical_name}",
+            claim_type="reported_fact",
+            entities=[(e.id, "subject")],
+            evidence=[(seg.id, "La fatiga central")],
+        )
+    # «kept» is also cited elsewhere: it must stay a proposal
+    other = await upload(auth_client, "PRUEBA d.md", "# D\n\nLa fatiga se nota al final.")
+    await run_jobs()
+    seg2 = await db.scalar(
+        select(SourceSegment)
+        .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
+        .where(SourceVersion.source_id == uuid.UUID(other))
+    )
+    await ks.add_claim(
+        db,
+        text_="Otra",
+        claim_type="reported_fact",
+        entities=[(kept.id, "subject")],
+        evidence=[(seg2.id, "La fatiga se nota")],
+    )
+    ids = (empty.id, mine.id, kept.id)
+
+    await auth_client.post(f"/api/sources/{sid}/archive")
+    preview = (await auth_client.get(f"/api/sources/{sid}/delete-preview")).json()
+    assert preview["concepts_archived"] == 1
+    r = await auth_client.delete(f"/api/sources/{sid}")
+    assert r.status_code == 200 and r.json()["concepts_archived"] == 1
+
+    db.expire_all()
+    statuses = [(await db.get(Entity, i)).status for i in ids]
+    assert statuses == ["archived", "active", "proposed"]
+    # and the next extraction will not find it by name any more
+    assert await ks.entity_with_alias(db, "Fatiga central PRUEBA") is None

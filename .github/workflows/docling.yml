@@ -1,0 +1,50 @@
+name: Formatos (Docling)
+
+# The Word/PowerPoint/EPUB/scanned-PDF tests need Docling (PyTorch and ~500 MB of
+# models), too heavy for every push: they are skipped in the normal CI. This runs them
+# every night, and by hand from the Actions tab, with the same extra the worker image
+# installs, so a Docling update that breaks a format is noticed before a deploy.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formats:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: kos
+          POSTGRES_PASSWORD: kos
+          POSTGRES_DB: kos_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kos -d kos_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      KOS_TEST_DATABASE_URL: postgresql+psycopg://kos:kos@localhost:5432/kos_test
+      KOS_TEST_EMBEDDING_MODEL_DIR: /tmp/e5
+      KOS_DOCLING_ARTIFACTS_PATH: /tmp/docling-models
+      KOS_OCR_LANGUAGES: spa,eng
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.32"
+      - run: uv sync --frozen --extra docling
+      - run: HF_HUB_DISABLE_XET=1 uv run docling-tools models download layout tableformer -o /tmp/docling-models
+      - run: KOS_EMBEDDING_MODEL_DIR=/tmp/e5 uv run kos download-models
+      - name: Comprobar que Docling está y los tests no se saltan
+        run: uv run python -c "from kos.ingestion import docling_extract as d; assert d.available()"
+      - run: uv run pytest -q -rs tests/test_formats.py tests/test_docling.py

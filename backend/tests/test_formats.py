@@ -106,6 +106,8 @@ async def test_pptx_keeps_slide_numbers(auth_client, db):
     by_text = {s.loc_slide: s.text for s in segs}
     assert set(by_text) == {1, 2, 3}
     assert "series efectivas" in by_text[2] and by_text[1].startswith("# Proximidad al fallo")
+    # the speaker notes, which Docling leaves out, travel with their slide
+    assert "Notas del ponente: Nota del ponente sobre volumen." in by_text[2]
     file = await auth_client.get(
         f"/api/sources/{src['id']}/versions/{src['versions'][0]['id']}/file"
     )

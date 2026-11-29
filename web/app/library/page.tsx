@@ -180,7 +180,7 @@ export default function LibraryPage() {
 
   async function remove(s: Source) {
     try {
-      const p = await api<{ files: number; fragments: number; claims_deleted: number; claims_losing_a_quote: number; cards_deleted: number; references_mentions: number }>(`/api/sources/${s.id}/delete-preview`);
+      const p = await api<{ files: number; fragments: number; claims_deleted: number; claims_losing_a_quote: number; cards_deleted: number; references_mentions: number; concepts_archived?: number }>(`/api/sources/${s.id}/delete-preview`);
       const lines = [
         `Se eliminará «${s.title}» para siempre:`,
         `· ${p.files} archivo(s) y ${p.fragments} fragmento(s) de texto`,
@@ -188,7 +188,8 @@ export default function LibraryPage() {
         p.claims_losing_a_quote ? `· ${p.claims_losing_a_quote} afirmación(es) pierden una cita (se quedan con las demás)` : "",
         p.cards_deleted ? `· ${p.cards_deleted} tarjeta(s) de estudio` : "",
         p.references_mentions ? `· ${p.references_mentions} mención(es) de referencias` : "",
-        "Los conceptos se conservan. No se puede deshacer (salvo restaurando una copia de seguridad anterior).",
+        p.concepts_archived ? `· ${p.concepts_archived} concepto(s) que la IA propuso desde esta fuente y se quedan vacíos pasan a archivados (se pueden recuperar)` : "",
+        "Los conceptos que aceptaste se conservan. No se puede deshacer (salvo restaurando una copia de seguridad anterior).",
       ].filter(Boolean);
       if (!confirm(lines.join("\n"))) return;
       await api(`/api/sources/${s.id}`, { method: "DELETE" });

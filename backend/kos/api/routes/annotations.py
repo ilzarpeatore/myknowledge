@@ -10,6 +10,7 @@ Either kind can become a claim that cites the passage, or a study card: the quot
 located in the source's fragments by its text."""
 
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -18,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 
-from kos.api.deps import DbDep, UserDep
+from kos.api.deps import DbDep, SettingsDep, UserDep
 from kos.knowledge import service as ks
 from kos.knowledge.extraction import locate_quote
 from kos.models import (
@@ -130,6 +131,10 @@ async def put_annotations(
     now = datetime.now(UTC)
     for (ink_id, kind, page), it in checked:
         d = it.data
+        prev = existing.get(ink_id)
+        if prev is not None and isinstance(prev.data, dict) and "anchor" in prev.data:
+            # a fragment chosen by hand is ours, not the viewer's: keep it
+            d = {**d, "anchor": prev.data["anchor"]}
         comment = d.get("contents") if isinstance(d.get("contents"), str) else None
         reply = d.get("inReplyTo") if isinstance(d.get("inReplyTo"), str) else None
         text = (it.text or "").strip() or None
@@ -334,7 +339,16 @@ async def _entity(db, ref: EntityRef) -> Entity:
 
 async def _passage(db, a: PdfAnnotation) -> tuple[uuid.UUID, str]:
     """The library fragment that holds the highlighted text, and the exact quote. A
-    highlight across two fragments is matched by its first words."""
+    highlight across two fragments is matched by its first words. A fragment the user
+    chose by hand (``data.anchor``, when the text was not found as is) comes first."""
+    anchor = (a.data or {}).get("anchor") if isinstance(a.data, dict) else None
+    if isinstance(anchor, dict) and anchor.get("segment_id") and anchor.get("quote"):
+        try:
+            seg = await db.get(SourceSegment, uuid.UUID(str(anchor["segment_id"])))
+        except ValueError:
+            seg = None
+        if seg is not None and (found := locate_quote(seg.text, str(anchor["quote"]))):
+            return seg.id, found[1]
     text = (a.text or "").strip()
     if not text:
         raise HTTPException(
@@ -478,3 +492,78 @@ async def _make_card(db, a: PdfAnnotation, body: ToCardIn):
     a.card_id = card.id
     await db.commit()
     return {"card_id": str(card.id), "concept": _concept(entity)}
+
+
+# ---- when the highlighted text is not found as is: choose the fragment by hand ---------
+
+
+def _best_sentence(text: str, words: set[str]) -> str:
+    """The sentence of a fragment that shares most words with the highlight."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
+    if not sentences:
+        return text[:500]
+
+    def score(s: str) -> int:
+        return len(words & set(re.findall(r"\w+", s.lower())))
+
+    return max(sentences, key=score)[:1000]
+
+
+@router.get("/highlights/{annotation_id}/candidates")
+async def highlight_candidates(annotation_id: uuid.UUID, db: DbDep, s: SettingsDep, _: UserDep):
+    """Fragments of the same source that look like the highlighted text (by words and
+    by meaning), each with the sentence that matches best, for choosing by hand when
+    the text is not in the library as is (a different edition, OCR errors)."""
+    from kos.api.routes.search import hybrid_hits
+
+    a = await _by_id(db, annotation_id)
+    text = (a.text or "").strip()
+    if not text:
+        raise HTTPException(status.HTTP_409_CONFLICT, "este subrayado no tiene texto")
+    hits = await hybrid_hits(
+        db, text[:300], "hybrid", 8, s.semantic_min_score, [a.source_id], any_words=True
+    )
+    words = set(re.findall(r"\w+", text.lower()))
+    out = []
+    for h in hits:
+        seg = await db.get(SourceSegment, h["segment_id"])
+        if seg is None or seg.superseded_at is not None:
+            continue
+        out.append(
+            {
+                "segment_id": str(seg.id),
+                "page": seg.loc_page_start,
+                "slide": seg.loc_slide,
+                "section": seg.loc_section,
+                "text": seg.text[:1500],
+                "suggested_quote": _best_sentence(seg.text, words),
+            }
+        )
+    return {"text": text, "candidates": out}
+
+
+class AnchorIn(BaseModel):
+    segment_id: uuid.UUID
+    quote: str = Field(min_length=3, max_length=2000)
+
+
+@router.post("/highlights/{annotation_id}/anchor")
+async def anchor_highlight(annotation_id: uuid.UUID, body: AnchorIn, db: DbDep, _: UserDep):
+    """Tie a highlight to a fragment chosen by hand. The quote must be in that fragment
+    exactly (spacing aside): it is what a claim or card made from it will cite."""
+    a = await _by_id(db, annotation_id)
+    seg = await db.get(SourceSegment, body.segment_id)
+    if seg is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "fragmento no encontrado")
+    version = await db.get(SourceVersion, seg.source_version_id)
+    if version is None or version.source_id != a.source_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "el fragmento es de otra fuente")
+    found = locate_quote(seg.text, body.quote)
+    if found is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "esa cita no está tal cual en el fragmento elegido"
+        )
+    a.data = {**(a.data or {}), "anchor": {"segment_id": str(seg.id), "quote": found[1]}}
+    a.updated_at = datetime.now(UTC)
+    await db.commit()
+    return {"segment_id": str(seg.id), "quote": found[1]}

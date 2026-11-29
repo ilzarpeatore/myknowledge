@@ -27,6 +27,7 @@ function Convert({ it, mode, onDone }: { it: Item; mode: "claim" | "card"; onDon
   const [back, setBack] = useState(it.text ?? "");
   const [type, setType] = useState("reported_fact");
   const [err, setErr] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
   async function send(e: React.FormEvent) {
     e.preventDefault();
     if (!concept) { setErr("Elige o escribe un concepto."); return; }
@@ -37,7 +38,10 @@ function Convert({ it, mode, onDone }: { it: Item; mode: "claim" | "card"; onDon
         body: JSON.stringify(mode === "claim" ? { entity, text, claim_type: type } : { entity, front: text, back }),
       });
       onDone(mode === "claim" ? `Afirmación creada en «${r.concept.name}», con la cita.` : `Tarjeta creada en «${r.concept.name}»: ya está en Estudiar.`);
-    } catch (x) { setErr(x instanceof ApiError ? x.message : "No se pudo crear."); }
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : "No se pudo crear.");
+      setNotFound(x instanceof ApiError && x.status === 409 && /tal cual/.test(x.message));
+    }
   }
   return (
     <form onSubmit={send} className="card" style={{ marginTop: 8 }}>
@@ -64,7 +68,51 @@ function Convert({ it, mode, onDone }: { it: Item; mode: "claim" | "card"; onDon
         <button className="primary" disabled={mode === "card" && !text.trim()}>{mode === "claim" ? "Crear afirmación" : "Crear tarjeta"}</button>
         {err && <span className="error">{err}</span>}
       </div>
+      {notFound && <PickFragment it={it} onPicked={() => { setNotFound(false); setErr("Fragmento elegido: vuelve a pulsar el botón para crearla con esa cita."); }} />}
     </form>
+  );
+}
+
+type Candidate = { segment_id: string; page: number | null; slide: number | null; section: string | null; text: string; suggested_quote: string };
+
+/** The highlighted text is not in the library as is (another edition, OCR errors):
+ *  the closest fragments of the same source, to choose one and the sentence to cite. */
+function PickFragment({ it, onPicked }: { it: Item; onPicked: () => void }) {
+  const [cands, setCands] = useState<Candidate[] | null>(null);
+  const [quote, setQuote] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ candidates: Candidate[] }>(`/api/highlights/${it.annotation_id}/candidates`)
+      .then((r) => { setCands(r.candidates); setQuote(Object.fromEntries(r.candidates.map((c) => [c.segment_id, c.suggested_quote]))); })
+      .catch(() => setCands([]));
+  }, [it.annotation_id]);
+  async function pick(c: Candidate) {
+    setErr(null);
+    try {
+      await api(`/api/highlights/${it.annotation_id}/anchor`, { method: "POST", body: JSON.stringify({ segment_id: c.segment_id, quote: quote[c.segment_id] }) });
+      onPicked();
+    } catch (x) { setErr(x instanceof ApiError ? x.message : "No se pudo guardar."); }
+  }
+  if (cands === null) return <p className="muted">Buscando fragmentos parecidos…</p>;
+  if (!cands.length) return <p className="muted">No hay fragmentos parecidos en esta fuente. ¿Está subido y procesado el libro?</p>;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <strong>Elige el fragmento a mano</strong>
+      <p className="muted" style={{ marginTop: 2, fontSize: "0.85rem" }}>
+        Estos son los fragmentos de la fuente que más se parecen. Elige el que corresponde y deja en la caja la frase que quieres citar (tiene que estar tal cual en el fragmento).
+      </p>
+      {cands.slice(0, 5).map((c) => (
+        <div key={c.segment_id} style={{ borderTop: "1px solid var(--border)", padding: "6px 0" }}>
+          <div className="muted" style={{ fontSize: "0.8rem" }}>{[c.page ? `p. ${c.page}` : null, c.slide ? `diap. ${c.slide}` : null, c.section].filter(Boolean).join(" · ")}</div>
+          <div style={{ fontSize: "0.88rem", whiteSpace: "pre-wrap", maxHeight: 120, overflowY: "auto" }}>{c.text}</div>
+          <div className="row" style={{ justifyContent: "flex-start", gap: 6, marginTop: 4 }}>
+            <input value={quote[c.segment_id] ?? ""} onChange={(e) => setQuote({ ...quote, [c.segment_id]: e.target.value })} style={{ flex: 1, minWidth: 200 }} />
+            <button type="button" onClick={() => pick(c)}>Usar este</button>
+          </div>
+        </div>
+      ))}
+      {err && <p className="error">{err}</p>}
+    </div>
   );
 }
 
