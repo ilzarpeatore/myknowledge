@@ -42,7 +42,6 @@ from kos.models import (
     JobStatus,
     Lesson,
     ModulePageRevision,
-    SourceSegment,
     SourceVersion,
 )
 
@@ -96,17 +95,36 @@ async def source_ids(db: AsyncSession, module_id: uuid.UUID) -> list[uuid.UUID]:
     return out
 
 
+async def module_lessons(db: AsyncSession, module_id: uuid.UUID) -> list[Lesson]:
+    return list(
+        (
+            await db.scalars(
+                select(Lesson).where(Lesson.module_id == module_id).order_by(Lesson.position)
+            )
+        ).all()
+    )
+
+
 async def live_claim_ids(db: AsyncSession, module_id: uuid.UUID) -> list[str]:
-    """Claims cited from the module's materials, oldest first. The same claim cited
-    twice (two lessons, two fragments) is one claim."""
+    """Claims cited from the fragments the module's lessons cover, oldest first.
+
+    By fragment and not by material, for the same reason as the knowledge view: a
+    course built from the chapters of one document hangs that document from the
+    **course**, and each lesson is a page range. Counting materials per lesson left
+    those modules with zero claims, and the page refused to be written.
+    """
+    from kos.study import knowledge_view as kv
+
+    fragments = await kv.lesson_fragments(db, await module_lessons(db, module_id))
+    segments: set[uuid.UUID] = set()
+    for segs in fragments.values():
+        segments |= segs
+    if not segments:
+        return []
     rows = await db.scalars(
         select(Claim.id)
         .join(Evidence, Evidence.claim_id == Claim.id)
-        .join(SourceSegment, SourceSegment.id == Evidence.segment_id)
-        .join(SourceVersion, SourceVersion.id == SourceSegment.source_version_id)
-        .join(CourseMaterial, CourseMaterial.source_id == SourceVersion.source_id)
-        .join(Lesson, Lesson.id == CourseMaterial.lesson_id)
-        .where(Lesson.module_id == module_id, Claim.review_status != "rejected")
+        .where(Evidence.segment_id.in_(segments), Claim.review_status != "rejected")
         .order_by(Claim.created_at)
     )
     return [str(i) for i in dict.fromkeys(rows.all())]
@@ -281,19 +299,9 @@ async def sheet(db: AsyncSession, module: CourseModule, ctx) -> str:
     from kos.ai import query as aq
     from kos.study import knowledge_view as kv
 
-    rows = (
-        await db.execute(
-            kv.concepts_query()
-            .join(Lesson, Lesson.id == CourseMaterial.lesson_id)
-            .where(Lesson.module_id == module.id)
-        )
-    ).all()
-    concepts = kv.merge_concepts(rows)[:MAX_CONCEPTS]
-    lessons = (
-        await db.scalars(
-            select(Lesson).where(Lesson.module_id == module.id).order_by(Lesson.position)
-        )
-    ).all()
+    lessons = await module_lessons(db, module.id)
+    concepts, _split = await kv.concepts_in(db, await kv.lesson_fragments(db, lessons))
+    concepts = concepts[:MAX_CONCEPTS]
     sources = await source_ids(db, module.id)
 
     lines = [f"Módulo: {module.title}"]
