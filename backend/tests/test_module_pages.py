@@ -106,8 +106,10 @@ async def test_the_page_of_a_module_is_written_from_its_lessons_claims(
     assert prop["body"].startswith("## De qué trata\n\nEl módulo parte")
     assert "1 párrafo(s) sin ninguna cita" in prop["note"]
 
-    # aceptarla editada: fuera el párrafo inventado
-    edited = prop["body"].replace("Un párrafo inventado sin cita.\n\n", "")
+    # aceptarla editada: fuera el párrafo inventado. Va al final de su apartado, así que
+    # lo precede el salto doble en vez de seguirlo.
+    edited = prop["body"].replace("\n\nUn párrafo inventado sin cita.", "")
+    assert "inventado" not in edited
     r = await auth_client.post(
         f"/api/modules/{mid}/page/{prop['id']}/accept", json={"body": edited}
     )
