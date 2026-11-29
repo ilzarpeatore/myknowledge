@@ -82,6 +82,8 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Cache-Control", "no-store")
+        # files served inline (PDFs) cannot be framed by another site
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         return response
 
     app.include_router(system.router)

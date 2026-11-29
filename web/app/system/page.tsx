@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
+import { Sessions, TwoFactor } from "@/components/TwoFactor";
 import { HEALTH_ADVICE, jobKind } from "@/lib/health";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
@@ -61,6 +62,8 @@ export default function SystemPage() {
               {h.alerts_configured ? "Los avisos se envían a la dirección configurada (KOS_ALERT_URL) cuando algo cambia." : "Avisos desactivados: configura KOS_ALERT_URL (por ejemplo un tema de ntfy) y la tarea programada de DEPLOYMENT.md."}
             </p>
           </div>
+
+          <div id="cuenta" style={{ margin: "16px 0" }}><TwoFactor /><Sessions /></div>
 
           <h2>Workers</h2>
           <div className="card">

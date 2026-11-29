@@ -32,6 +32,30 @@ class InvalidCredentials(AuthError):
     pass
 
 
+class SecondFactorRequired(AuthError):
+    """The password is right and the account has a second factor: ask for the code."""
+
+
+def check_second_factor(user: User, code: str) -> str | None:
+    """Accept a TOTP code or an unused recovery code; returns which one, or None.
+    Marks the code as used (the caller commits)."""
+    from kos.auth import totp
+
+    if not user.totp_enabled_at or not user.totp_secret_enc:
+        return None
+    step = totp.verify(totp.decrypt(user.totp_secret_enc), code, user.totp_last_step)
+    if step is not None:
+        user.totp_last_step = step
+        return "totp"
+    h = totp.hash_recovery(code)
+    left = list(user.recovery_codes or [])
+    if h in left:
+        left.remove(h)
+        user.recovery_codes = left
+        return "recovery"
+    return None
+
+
 def hash_password(password: str) -> str:
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
@@ -73,6 +97,7 @@ async def login(
     password: str,
     ip: str | None,
     user_agent: str | None,
+    code: str | None = None,
 ) -> NewSession:
     """Validate credentials and open a session. Commits the transaction."""
     username = username.strip().lower()
@@ -81,12 +106,31 @@ async def login(
 
     user = await db.scalar(select(User).where(User.username == username))
     ok = _verify(user.password_hash if user else _DUMMY_HASH, password) and user is not None
+    used = None
+    if ok and user is not None and user.totp_enabled_at:
+        if not (code or "").strip():
+            # right password, no code yet: nothing is counted, the form asks for it
+            db.add(AuditLog(actor="user", action="auth.second_factor_asked"))
+            await db.commit()
+            raise SecondFactorRequired()
+        used = check_second_factor(user, code or "")
+        ok = used is not None
     db.add(LoginAttempt(username=username, ip=ip, success=ok))
 
     if not ok or user is None:
         db.add(AuditLog(actor="user", action="auth.login_failed", after={"username": username}))
         await db.commit()
         raise InvalidCredentials()
+    if used == "recovery":
+        db.add(
+            AuditLog(
+                actor="user",
+                action="auth.recovery_code_used",
+                subject_table="users",
+                subject_id=str(user.id),
+                after={"left": len(user.recovery_codes or [])},
+            )
+        )
 
     if _hasher.check_needs_rehash(user.password_hash):
         user.password_hash = _hasher.hash(password)
@@ -155,4 +199,22 @@ async def reset_password(db: AsyncSession, username: str, password: str) -> None
     user.password_hash = hash_password(password)
     await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     db.add(AuditLog(actor="system", action="auth.password_reset", subject_id=str(user.id)))
+    await db.commit()
+
+
+def clear_second_factor(user: User) -> None:
+    user.totp_secret_enc = user.totp_pending_enc = None
+    user.totp_enabled_at = user.totp_last_step = None
+    user.recovery_codes = None
+
+
+async def disable_second_factor(db: AsyncSession, username: str) -> None:
+    """From the server (``kos disable-2fa``), when the phone is lost and so are the
+    recovery codes. Also closes every session."""
+    user = await db.scalar(select(User).where(User.username == username.strip().lower()))
+    if user is None:
+        raise AuthError("no such user")
+    clear_second_factor(user)
+    await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    db.add(AuditLog(actor="system", action="auth.2fa_disabled", subject_id=str(user.id)))
     await db.commit()

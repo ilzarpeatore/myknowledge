@@ -114,27 +114,46 @@ async def import_record(db, record: Record) -> Imported:
 # ---- downloading the open-access copy --------------------------------------------------
 
 
+def _internal_ip(value: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return True
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _through_proxy(url: str) -> bool:
+    """httpx sends it through a proxy from the environment: then the connection is to
+    the proxy (which resolves the name itself), not to the site."""
+    proxies = {k for k, v in httpx._utils.get_environment_proxies().items() if v}
+    return bool(proxies & {"all://", "https://", "http://"})
+
+
+def connected_to_internal(response: httpx.Response, url: str) -> bool:
+    """The address the connection really went to is internal. Resolving the name
+    before connecting is not enough: a hostile DNS can answer differently the second
+    time (DNS rebinding), so the peer of the open connection is checked too."""
+    stream = response.extensions.get("network_stream")
+    if stream is None or _through_proxy(url):
+        return False  # a test transport, or a proxy that resolves it
+    peer = stream.get_extra_info("server_addr")
+    return bool(peer) and _internal_ip(str(peer[0]))
+
+
 def _private(host: str) -> bool:
     """True when the name points (also) at an address inside the server's network."""
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except OSError:
         return True  # cannot be resolved: do not try to fetch it
-    for info in infos:
-        try:
-            ip = ipaddress.ip_address(info[4][0])
-        except ValueError:
-            return True
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-            or ip.is_unspecified
-        ):
-            return True
-    return False
+    return any(_internal_ip(str(info[4][0])) for info in infos)
 
 
 async def check_url(url: str) -> str:
@@ -167,6 +186,9 @@ async def fetch_pdf(
                 response = await client.send(client.build_request("GET", target), stream=True)
             except httpx.HTTPError as exc:
                 raise DownloadError(f"no se pudo descargar el PDF ({type(exc).__name__})") from None
+            if connected_to_internal(response, target):
+                await response.aclose()
+                raise DownloadError("la dirección del PDF apunta a la red interna del servidor")
             if response.status_code in (301, 302, 303, 307, 308):
                 location = response.headers.get("location", "")
                 await response.aclose()

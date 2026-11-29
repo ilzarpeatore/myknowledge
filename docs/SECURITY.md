@@ -7,6 +7,8 @@ Aplicación de **un solo usuario** expuesta a internet en tu VPS. Este documento
 |---|---|---|
 | Usar la API sin sesión | Las 108 rutas de la API exigen sesión salvo `/api/health`, login y logout. La prueba recorre **todas** las rutas automáticamente: una ruta nueva sin protección la hace fallar. | `test_security.py::test_no_route_works_without_a_session` |
 | Adivinar la contraseña | argon2; bloqueo tras intentos fallidos por usuario e IP; la contraseña la eliges tú (≥ 12 caracteres). | `test_auth.py` |
+| Contraseña robada | **Segundo factor** opcional (TOTP, RFC 6238): código de 6 cifras de una app del móvil, aceptado una sola vez (no se puede reutilizar uno visto), ±30 s de margen; el secreto se guarda cifrado con `KOS_SECRET_KEY`; 10 códigos de recuperación de un solo uso (solo su hash); un código erróneo cuenta como intento fallido (mismo bloqueo); al activarlo se cierran las demás sesiones; desactivarlo pide contraseña y código; `kos disable-2fa` desde el servidor si se pierde todo. | `test_two_factor.py` |
+| Sesión olvidada en otro equipo | Sistema → «Sesiones abiertas» muestra dispositivo, IP y última actividad de cada una, y «Cerrar las demás sesiones». | `test_two_factor.py` |
 | Robo de la sesión | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` en producción; solo se guarda el hash del token; caduca a los 14 días; «Salir» la invalida. | `test_auth.py` |
 | Peticiones desde otra web (CSRF) | Toda petición que cambia datos con la cookie debe venir de tu propio origen (`KOS_APP_ORIGIN`). | `test_auth.py::test_cross_origin_post_with_cookie_is_rejected` |
 | Clientes MCP | Token propio `kos_…` (solo su hash en la base de datos), revocable, con permiso de solo lectura o de proponer; protección contra *DNS rebinding*. Nada de lo que escribe se acepta solo. | `test_mcp.py`, `test_security.py` |
@@ -63,8 +65,8 @@ Contenedores sin root; la base de datos no se publica; el gateway escucha solo e
 - **yt-dlp** descarga de YouTube y se actualiza a menudo; un fallo suyo afectaría al worker (que no tiene acceso a la base de datos más allá de la suya ni a tus credenciales de IA salvo la clave).
 - La CSP permite `'unsafe-inline'` en scripts porque Next.js lo necesita para hidratar; no se carga ningún script externo.
 - El límite de gasto de IA se comprueba antes de cada llamada; con varias llamadas simultáneas puede superarse ligeramente (desde 2026-11-28 hay dos workers, así que puede haber dos llamadas a la vez).
-- La comprobación de la dirección del PDF de acceso abierto resuelve el nombre y después la biblioteca HTTP lo vuelve a resolver: un servidor hostil con un DNS de vida muy corta podría dar una dirección pública en la primera y una interna en la segunda. Para que ocurra hace falta que tú pulses «descargar» sobre una dirección que venga de Unpaywall o del buscador. Si alguna vez se abre la app a más gente, conviene fijar la dirección resuelta.
-- No hay segundo factor de autenticación (usuario único); si lo quieres, se puede añadir delante con tu Caddy (p. ej. autenticación básica adicional o un proveedor de identidad).
+- El segundo factor es opcional: hasta que lo actives, la contraseña es la única llave. Para cerrar además la puerta delante (IP permitidas o una contraseña más en Caddy) ver DEPLOYMENT.md §3b.
+- Si el servidor usa un proxy de salida (variables `HTTPS_PROXY`), la comprobación de la dirección real de conexión del PDF no se puede hacer (la conexión es al proxy): queda solo la comprobación del nombre antes de conectar.
 
 ## Clave de Anthropic guardada desde la web (2026-11-27)
 - Se puede poner en la página IA en lugar del `.env`. Se guarda cifrada (Fernet: AES-128 + HMAC) con una clave derivada de `KOS_SECRET_KEY`, que solo está en el `.env` del servidor: un volcado o una copia de la base de datos no la revela por sí solo.
@@ -76,3 +78,12 @@ Contenedores sin root; la base de datos no se publica; el gateway escucha solo e
 - Tres niveles de token: `read`, `propose` (propuestas que esperan revisión y notas en Apuntes) y `decide` (aceptar o rechazar lo pendiente). `decide` hay que marcarlo expresamente al crear el token.
 - Nada de lo que se escribe por MCP borra información: las fusiones se deshacen, lo rechazado queda registrado y las notas son fuentes nuevas. Cada acción queda en la auditoría con el nombre del token (`mcp:<nombre>`).
 - Lotes de 25 como máximo, textos de nota de 60 000 caracteres como máximo; el texto de los fragmentos sigue tratándose como dato, nunca como instrucción.
+
+## Pasada de seguridad al código anterior (2026-11-29)
+Revisado todo lo anterior a la revisión del 2026-11-28, no solo lo nuevo:
+- **Rutas sin sesión:** la prueba que recorre todas las rutas sigue en verde con las nuevas (2FA, sesiones, páginas de concepto, calibración, mismo artículo, importar curso).
+- **SQL:** ninguna consulta se construye con texto del usuario; las de texto (`text()`) llevan siempre parámetros.
+- **Ficheros:** las claves de almacenamiento no pueden salir de su carpeta (`path_for`); los originales de texto se sirven como texto plano con `sandbox`, nunca como HTML; se añade `X-Frame-Options: SAMEORIGIN` a todas las respuestas de la API para que otro sitio no pueda incrustar un PDF.
+- **HTML en la web:** no hay `dangerouslySetInnerHTML`; los textos de IA (páginas, definiciones, lecturas) se pintan como texto, nunca como HTML.
+- **Peticiones salientes:** solo Crossref, PubMed, Semantic Scholar, Unpaywall y el PDF de acceso abierto. Este último ahora comprueba también **la dirección real a la que se ha conectado** (no solo el nombre antes de conectar): se cierra el *DNS rebinding* que quedaba anotado como riesgo. Prueba: `test_security.py::test_a_name_that_resolves_differently_on_connect_is_refused`.
+- **Sesiones y CSRF:** sin cambios necesarios (cookie `HttpOnly`/`SameSite=Lax`/`Secure`, comprobación de origen en toda petición que cambia datos con cookie).

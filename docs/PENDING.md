@@ -14,8 +14,8 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] Dos trabajos de IA a la vez pueden pasar juntos la comprobación de presupuesto y dejarlo en un céntimo por encima del límite; con el límite al día no tiene efecto práctico.
 - [x] 2026-11-29 Borrar una fuente archiva los conceptos que la IA propuso a partir de ella y se quedan sin nada (sin afirmaciones, tarjetas ni otras fuentes); la vista previa del borrado dice cuántos. Los que aceptaste o creaste tú no se tocan.
 - [x] 2026-11-28 Revisión de seguridad de esta entrega (`/security-review`): descarga del PDF de acceso abierto (único destino variable) con comprobación de la dirección en cada salto, lectura del `.zip` de Zotero sin escribir fuera del almacén, identificadores de los buscadores validados, consultas siempre con SQLAlchemy y texto importado tratado como dato. Dos arreglos: el identificador de Semantic Scholar ya no puede salirse de su ruta y un adjunto demasiado grande se informa en vez de fallar. Pruebas nuevas en `test_security.py`; documentado en SECURITY.md.
-- [ ] La comprobación de la dirección del PDF resuelve el nombre y la biblioteca HTTP lo resuelve otra vez: un DNS hostil de vida muy corta podría cambiar la dirección entre las dos. Con un solo usuario que pulsa «descargar» el riesgo es bajo; si se abre la app a más gente, fijar la dirección resuelta.
-- [ ] Pasada de seguridad al código anterior a esta entrega (el `/security-review` de hoy solo mira lo que cambia en la rama).
+- [x] 2026-11-29 La descarga del PDF comprueba también la dirección real de la conexión (cerrado el *DNS rebinding*).
+- [x] 2026-11-29 Pasada de seguridad al código anterior (ver SECURITY.md): SQL, ficheros, HTML, peticiones salientes, sesiones; `X-Frame-Options` en la API.
 - [x] 2026-11-28 Interfaz en móvil: `viewport` (sin él el móvil dibujaba la página a 980 px y la reducía), menú de una sola línea con grupos desplegables y botón ☰ en pantalla pequeña, tarjetas en una columna, tablas con desplazamiento propio y visores con altura adaptada. Comprobado con capturas a 390×844 (móvil) y 820 px (tableta).
 - [ ] 🖥️👤 Probarlo en un móvil de verdad (gestos, teclado y el visor de PDF con un libro grande).
 - [ ] El entorno de nube `myknowledge` tiene un script de preparación que no se probará hasta que arranque una sesión nueva con él.
@@ -261,3 +261,10 @@ No ahora (no descartado): exportar a Anki/Obsidian, captura rápida (Telegram/at
 - [ ] 🔑📄 Probar «Redactar con IA» con un concepto real con muchas afirmaciones: tono, longitud y cuántos párrafos quedan sin cita.
 - [ ] Al fusionar dos conceptos, la página del que desaparece no pasa al otro (queda en el historial del fusionado; se puede copiar a mano).
 - [ ] Claude no puede proponer páginas por MCP (solo leerlas).
+
+## Seguridad antes de abrir a más gente (2026-11-29)
+- [x] 2026-11-29 Segundo factor (TOTP) opcional en Sistema (migración 0039): código de una app del móvil, de un solo uso, secreto cifrado, 10 códigos de recuperación, `kos disable-2fa` si se pierde todo. Claude por MCP no cambia (su token).
+- [x] 2026-11-29 Sesiones abiertas (dispositivo, IP, última actividad) y «Cerrar las demás sesiones».
+- [x] 2026-11-29 DEPLOYMENT.md §3b: barrera delante en Caddy (solo tus IP, o una contraseña más con `basic_auth`), dejando fuera `/api/mcp`.
+- [ ] 👤 Activar el segundo factor y guardar los códigos de recuperación fuera del móvil.
+- [ ] 🖥️👤 Si vas a dar acceso a más gente: decidir la barrera de Caddy (A o B de §3b) y ponerla en el VPS. La app sigue siendo de **un solo usuario**: varias personas compartirían la misma cuenta; cuentas separadas con permisos sería un cambio mayor.

@@ -119,6 +119,51 @@ Si tu Caddy corre **en un contenedor**, `127.0.0.1` es el propio contenedor: usa
 
 Abre `https://conocimiento.tudominio.com` e inicia sesión.
 
+### 3b. Antes de abrirla a más gente: cerrar la puerta delante
+
+La app ya pide usuario y contraseña, y desde 2026-11-29 puede pedir **un segundo factor** (Sistema → «Segundo factor al entrar»: un código de 6 cifras de una app del móvil). Actívalo antes que nada. Si además quieres que nadie de fuera llegue siquiera a la pantalla de entrada, añade una de estas capas **en tu Caddy** (en el bloque del paso 3). En las dos, `/api/mcp` queda fuera de la barrera porque Claude se identifica con su propio token y no sabe pasar otra contraseña.
+
+**A. Solo desde tus direcciones** (casa, oficina, tu VPN o Tailscale):
+
+```
+conocimiento.tudominio.com {
+    header Strict-Transport-Security "max-age=31536000"
+    @fuera {
+        not remote_ip 203.0.113.10/32 100.64.0.0/10   # tus IP / rangos
+        not path /api/mcp /api/mcp/*
+    }
+    respond @fuera 403
+    request_body {
+        max_size 4100MB
+    }
+    reverse_proxy 127.0.0.1:3010
+}
+```
+
+**B. Una contraseña más delante** (la pide el navegador una vez por sesión):
+
+```bash
+sudo caddy hash-password   # escribe la contraseña; copia el resultado ($2a$14$…)
+```
+
+```
+conocimiento.tudominio.com {
+    header Strict-Transport-Security "max-age=31536000"
+    @protegido not path /api/mcp /api/mcp/*
+    basic_auth @protegido {
+        tu_usuario $2a$14$...pega_aqui_el_hash...
+    }
+    request_body {
+        max_size 4100MB
+    }
+    reverse_proxy 127.0.0.1:3010
+}
+```
+
+Valida y recarga como en el paso 3. Comprueba después: desde fuera de tus IP (A) o en una ventana privada (B) la página debe pedir la barrera antes que el login, y Claude debe seguir conectando (`/api/mcp`). Si usas un proveedor de identidad (Authelia, Authentik, Cloudflare Access), `forward_auth` en Caddy hace lo mismo con su inicio de sesión; deja también fuera `/api/mcp`.
+
+**Si pierdes el móvil y los códigos de recuperación:** en el VPS, `docker compose exec api kos disable-2fa <usuario>` lo desactiva y cierra todas las sesiones; vuelve a activarlo al entrar.
+
 ## 4. Copias de seguridad
 
 ```bash

@@ -197,6 +197,8 @@ Revoca el token cuando quieras. Ejemplos: «Compara cómo explican la proximidad
 La página **Sistema** (enlace en IA y aviso en Inicio si algo falla) muestra el worker y lo que sabe hacer, la cola de trabajos, el disco, la última copia de seguridad y el gasto de IA.
 - **Dos workers:** el pesado hace la lectura de documentos, la transcripción y los vectores (un trabajo a la vez, con mucha memoria); el ligero (`worker-ai`) solo hace trabajos de IA, que esperan al modelo. Así una extracción larga no deja en cola los resúmenes, las definiciones ni los capítulos. Si un carril tiene trabajos esperando y nadie lo atiende, la comprobación del worker lo avisa.
 
+- **Cuenta** (Sistema): activa el **segundo factor** (un código de 6 cifras de una app como Google Authenticator o Aegis al entrar) y guarda los códigos de recuperación fuera del móvil. «Sesiones abiertas» dice dónde está abierta tu cuenta y cierra las demás.
+
 ## 11. Buenas prácticas
 - Revisa las propuestas de la IA con la fuente delante: la cita literal está para eso.
 - Vincula los PDF de estudios a su ficha y evalúa su calidad: mejora las respuestas y el filtro «respaldado por estudios».

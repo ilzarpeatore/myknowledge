@@ -162,6 +162,12 @@ async def _originals(what: str) -> None:
         sys.exit(1)  # those were in the backup: something went wrong
 
 
+async def _disable_2fa(username: str) -> None:
+    async with get_sessionmaker()() as db:
+        await service.disable_second_factor(db, username)
+    print(f"segundo factor desactivado para {username}; todas sus sesiones cerradas")
+
+
 async def _calibrate(as_json: bool) -> None:
     import json
 
@@ -237,6 +243,7 @@ def main() -> None:
     sub.add_parser("missing-originals")
     sub.add_parser("create-user").add_argument("username")
     sub.add_parser("reset-password").add_argument("username")
+    sub.add_parser("disable-2fa").add_argument("username")
     args = parser.parse_args()
 
     try:
@@ -292,6 +299,8 @@ def main() -> None:
             asyncio.run(_create_user(args.username))
         elif args.cmd == "reset-password":
             asyncio.run(_reset_password(args.username))
+        elif args.cmd == "disable-2fa":
+            asyncio.run(_disable_2fa(args.username))
     except (service.AuthError, ValueError) as exc:
         sys.exit(f"error: {exc}")
 

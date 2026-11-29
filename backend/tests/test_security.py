@@ -383,3 +383,26 @@ async def test_an_imported_highlight_cannot_fake_where_it_came_from(auth_client)
     assert item["origin"] == "kindle"  # never taken from the file
     assert item["text"].startswith("<img src=x")  # stored as text, escaped when shown
     assert len(item["id"]) <= 80
+
+
+async def test_a_name_that_resolves_differently_on_connect_is_refused(monkeypatch, tmp_path):
+    """DNS rebinding: the name passes the check as public, but the connection lands on
+    an internal address. The peer of the open connection is checked too."""
+    from kos.evidence import intake
+    from kos.library.blobstore import LocalBlobStore
+
+    class Stream:
+        def get_extra_info(self, name):
+            return ("10.0.0.5", 443) if name == "server_addr" else None
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"%PDF-1.4 secreto", extensions={"network_stream": Stream()}
+        )
+
+    monkeypatch.setattr(intake, "TRANSPORT", httpx.MockTransport(serve))
+    monkeypatch.setattr(intake, "_private", lambda host: False)
+    monkeypatch.setattr(intake, "_through_proxy", lambda url: False)
+    with pytest.raises(intake.DownloadError) as exc:
+        await intake.fetch_pdf(LocalBlobStore(tmp_path), "https://rebind.example.org/a.pdf", 10**7)
+    assert "red interna" in str(exc.value)
