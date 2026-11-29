@@ -17,6 +17,7 @@ from kos.models import (
     AuditLog,
     Job,
     JobStatus,
+    SegmentTranslation,
     Source,
     SourceDiscipline,
     SourceKind,
@@ -498,8 +499,16 @@ async def get_page(
 
 
 @router.get("/{source_id}/versions/{version_id}/transcript")
-async def transcript(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: UserDep):
-    """Timed lines of an audio/video/subtitle version, for the player."""
+async def transcript(
+    source_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: DbDep,
+    _: UserDep,
+    language: Annotated[str | None, Query(max_length=10)] = None,
+):
+    """Timed lines of an audio/video/subtitle version, for the player. With
+    ``language``, each line comes back translated when its fragment has a translation
+    (the original is kept: see kos.media.translate), keeping its timestamp."""
     source = await _get_or_404(db, source_id)
     if not any(v.id == version_id for v in source.versions):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
@@ -513,15 +522,26 @@ async def transcript(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: 
     from kos.media.speakers import with_names
 
     names = await with_names(db, version_id)
+    translated: dict[uuid.UUID, list[str]] = {}
+    if language:
+        rows = await db.scalars(
+            select(SegmentTranslation).where(
+                SegmentTranslation.segment_id.in_([s.id for s in segs]),
+                SegmentTranslation.language == language,
+            )
+        )
+        translated = {t.segment_id: list(t.lines or []) for t in rows}
     lines = []
     for seg in segs:
         tl = seg.loc_timeline or []
+        own = translated.get(seg.id) or []
         for i, entry in enumerate(tl):
             off, ms = int(entry[0]), int(entry[1])
             # a third element is the speaker's label, when the voices were told apart
             label = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else None
             end = tl[i + 1][0] if i + 1 < len(tl) else len(seg.text)
-            text = seg.text[off:end].strip()
+            # the translation has one line per cue, in the same order
+            text = (own[i] if i < len(own) else seg.text[off:end]).strip()
             if text and not (lines and lines[-1]["t_ms"] == ms and lines[-1]["text"] == text):
                 lines.append(
                     {
@@ -533,6 +553,73 @@ async def transcript(source_id: uuid.UUID, version_id: uuid.UUID, db: DbDep, _: 
                     }
                 )
     return lines
+
+
+# ---- reading it in another language --------------------------------------------------
+# The transcript is the language of the audio and stays so: a citation has to be the
+# source's own words. A translation is stored beside it, for reading only.
+
+
+async def _version_or_404(db, source_id: uuid.UUID, version_id: uuid.UUID):
+    source = await _get_or_404(db, source_id)
+    version = next((v for v in source.versions if v.id == version_id), None)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
+    return source, version
+
+
+@router.get("/{source_id}/versions/{version_id}/translation")
+async def translation_state(
+    source_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: DbDep,
+    _: UserDep,
+    language: Annotated[str, Query(max_length=10)] = "es",
+):
+    """How much of this version is translated and what the rest would cost."""
+    from kos.media import translate as tr
+
+    await _version_or_404(db, source_id, version_id)
+    if language not in tr.LANGUAGES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"idioma no admitido: {language}")
+    return {
+        **await tr.state(db, version_id, language),
+        "estimate": await tr.estimate(db, version_id, language),
+    }
+
+
+class TranslateIn(BaseModel):
+    language: str = Field(default="es", max_length=10)
+
+
+@router.post("/{source_id}/versions/{version_id}/translation", status_code=status.HTTP_202_ACCEPTED)
+async def start_translation(
+    source_id: uuid.UUID, version_id: uuid.UUID, body: TranslateIn, db: DbDep, _: UserDep
+):
+    from kos.media import translate as tr
+
+    _source, _version = await _version_or_404(db, source_id, version_id)
+    if body.language not in tr.LANGUAGES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"idioma no admitido: {body.language}")
+    if await tr.in_flight(db, version_id, body.language):
+        raise HTTPException(status.HTTP_409_CONFLICT, "ya se está traduciendo")
+    est = await tr.estimate(db, version_id, body.language)
+    if est["segments"] == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "no queda nada por traducir")
+    job = tr.translate_job(version_id, body.language)
+    note_estimate(job, est)
+    db.add(job)
+    db.add(
+        AuditLog(
+            actor="user",
+            action="source.translate",
+            subject_table="source_versions",
+            subject_id=str(version_id),
+            after={"language": body.language, "segments": est["segments"]},
+        )
+    )
+    await db.commit()
+    return {"job_id": str(job.id), "estimate": est}
 
 
 # ---- who speaks (audio and video with several voices) ---------------------------------

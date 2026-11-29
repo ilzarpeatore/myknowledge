@@ -155,6 +155,7 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
         "'lesson.reading', 'module.page', 'references.fill_dois', 'source.analyze', "
         "'source.chapters', 'source.embed', 'source.extract', "
         "'source.extract_knowledge', 'source.references', 'source.speakers', "
+        "'source.translate', "
         "'source.youtube', "
         "'study.flashcards', 'study.quiz']" in out.stdout
     ), out.stdout
@@ -165,3 +166,4 @@ def test_worker_cli_entry_point_registers_pipeline_handlers():
     assert "'source.extract'" not in ai_only and "'source.embed'" not in ai_only
     assert "'source.extract_knowledge'" in ai_only and "'source.speakers'" in ai_only
     assert "'concept.page'" in ai_only and "'module.page'" in ai_only
+    assert "'source.translate'" in ai_only

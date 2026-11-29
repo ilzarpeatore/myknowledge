@@ -233,6 +233,7 @@ def main(lanes: list[str] | None = None) -> None:
     import kos.library.chapter_summaries  # noqa: F401
     import kos.library.chapters  # noqa: F401
     import kos.media.speakers  # noqa: F401
+    import kos.media.translate  # noqa: F401
     import kos.media.youtube  # noqa: F401
     import kos.references.service  # noqa: F401
     import kos.study.ai_jobs  # noqa: F401
