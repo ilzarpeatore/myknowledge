@@ -9,6 +9,8 @@ pide nada.
 
 import uuid
 
+from sqlalchemy import select
+
 import kos.study.module_pages_ai  # noqa: F401  (registers the module.page handler)
 from kos.ai import providers
 from kos.ai.providers import ProviderResult, Usage
@@ -182,3 +184,36 @@ async def test_a_page_of_a_module_that_does_not_exist_is_404(auth_client):
 
 async def test_the_module_page_needs_a_session(client):
     assert (await client.get(f"/api/modules/{uuid.uuid4()}/page")).status_code == 401
+
+
+async def test_a_module_built_from_chapters_can_have_its_page_written(auth_client, db):
+    """Regresion: `live_claim_ids` contaba materiales por leccion, asi que un curso
+    hecho desde los capitulos de UN documento colgado del curso daba 0 afirmaciones y
+    el boton de redactar quedaba deshabilitado, con el conocimiento ya extraido."""
+    from kos.models import LessonPart, SourceVersion
+
+    c, m, l1, l2 = await course_with_two_lessons(auth_client)
+    s = await upload(auth_client, "apuntes.md", TEXT)
+    r = await auth_client.post(
+        f"/api/courses/{c['id']}/materials", json={"source_id": s["id"], "lesson_id": None}
+    )
+    assert r.status_code in (200, 201), r.text
+    await run_jobs()
+    version = await db.scalar(
+        select(SourceVersion).where(SourceVersion.source_id == uuid.UUID(s["id"]))
+    )
+    for lesson in (l1, l2):
+        db.add(
+            LessonPart(
+                lesson_id=uuid.UUID(lesson["id"]),
+                position=0,
+                source_version_id=version.id,
+                kind="slides",
+            )
+        )
+    await db.commit()
+    for i in range(mp.MIN_CLAIMS):
+        await claim_about(db, s["id"], f"Concepto cap {i}", f"Afirmacion {i}.")
+
+    data = (await auth_client.get(f"/api/modules/{m['id']}/page")).json()
+    assert data["claims"] == mp.MIN_CLAIMS and data["can_generate"] is True
