@@ -94,7 +94,10 @@ async def scan_version(db: AsyncSession, version_id: uuid.UUID) -> dict[str, int
     segs = (
         await db.scalars(
             select(SourceSegment)
-            .where(SourceSegment.source_version_id == version_id)
+            .where(
+                SourceSegment.source_version_id == version_id,
+                SourceSegment.superseded_at.is_(None),
+            )
             .order_by(SourceSegment.ordinal)
         )
     ).all()

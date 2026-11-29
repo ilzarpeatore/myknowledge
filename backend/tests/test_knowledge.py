@@ -304,23 +304,6 @@ async def test_ai_relationships_go_to_review(auth_client, segments, db):
     assert rels[0]["status"] == "verified" and rels[0]["origin"] == "ai"
 
 
-async def test_cited_sources_cannot_be_reprocessed(auth_client, segments):
-    e = await entity(auth_client, "Fatiga periférica")
-    await auth_client.post(
-        "/api/claims",
-        json={
-            "text": "t",
-            "claim_type": "reported_fact",
-            "entities": [{"id": e["id"]}],
-            "evidence": [
-                {"segment_id": str(segments["fatiga"].id), "quote": "La fatiga periférica"}
-            ],
-        },
-    )
-    r = await auth_client.post(f"/api/sources/{segments['src']['id']}/reprocess")
-    assert r.status_code == 409 and "citados" in r.json()["detail"]
-
-
 async def test_knowledge_endpoints_require_session(client):
     for path in ("/api/entities", "/api/review-tasks", "/api/knowledge/types"):
         assert (await client.get(path)).status_code == 401

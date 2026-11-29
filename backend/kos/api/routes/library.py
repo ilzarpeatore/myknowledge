@@ -446,11 +446,6 @@ async def reprocess(source_id: uuid.UUID, db: DbDep, _: UserDep):
         await service.reprocess(db, source)
     except service.AlreadyProcessing:
         raise HTTPException(status.HTTP_409_CONFLICT, "ya se está procesando") from None
-    except service.CitedSegments:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "la fuente tiene fragmentos citados como evidencia; reprocesarla borraría esas citas",
-        ) from None
     except ValueError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "restaura la fuente antes de reprocesarla"
@@ -686,6 +681,8 @@ class ReadItem(BaseModel):
     section: str | None = None
     t_start_ms: int | None = None
     speaker: str | None = None
+    # kept after a reprocess because something still cites it: «texto anterior»
+    superseded: bool = False
     text: str
 
 
@@ -767,6 +764,7 @@ async def read_document(
                 section=s.loc_section,
                 t_start_ms=s.loc_t_start_ms,
                 speaker=s.speaker,
+                superseded=s.superseded_at is not None,
                 text=s.text,
             )
             for s in rows

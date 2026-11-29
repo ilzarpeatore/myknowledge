@@ -12,6 +12,8 @@ export type ReadItem = {
   section: string | null;
   t_start_ms: number | null;
   speaker: string | null;
+  /** kept after a reprocess because something still cites it */
+  superseded?: boolean;
   text: string;
 };
 type ReadPage = {
@@ -295,6 +297,11 @@ export function DocReader({
               className={`doc-unit${item.segment_id === segmentId ? " target" : ""}${isSlides ? " doc-slide" : ""}`}
             >
               <div className="doc-unit-head">
+                {item.superseded && (
+                  <span className="badge" title="Este texto ya no está en la extracción actual; se conserva porque algo lo cita">
+                    texto anterior
+                  </span>
+                )}
                 {label(item) && <span>{label(item)}</span>}
                 {item.section && !item.slide && <span>{item.section}</span>}
               </div>

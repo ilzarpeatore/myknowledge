@@ -214,9 +214,6 @@ async def extract_source(ctx: JobContext) -> dict[str, Any]:
         await ctx.progress(0.95 if is_media(mime) else 0.6)
 
         async with ctx.sessionmaker() as db:
-            await db.execute(
-                delete(SourceSegment).where(SourceSegment.source_version_id == version_id)
-            )
             await db.execute(delete(SourcePage).where(SourcePage.source_version_id == version_id))
             db.add_all(
                 SourcePage(
@@ -224,24 +221,33 @@ async def extract_source(ctx: JobContext) -> dict[str, Any]:
                 )
                 for u in doc.units
             )
-            db.add_all(
-                SourceSegment(
-                    source_version_id=version_id,
-                    ordinal=i,
-                    text=seg.text,
-                    token_count=estimate_tokens(seg.text),
-                    loc_page_start=seg.page_no,
-                    loc_page_end=seg.page_no,
-                    loc_section=seg.section,
-                    loc_char_start=seg.char_start,
-                    loc_char_end=seg.char_end,
-                    loc_slide=seg.slide_no,
-                    loc_t_start_ms=seg.t_start_ms,
-                    loc_t_end_ms=seg.t_end_ms,
-                    loc_timeline=seg.timeline,
-                )
-                for i, seg in enumerate(segments)
+            # The fragments are replaced; whatever knowledge cites is moved to the new
+            # text (or its old fragment kept), never deleted (see reanchor.py).
+            from kos.ingestion.reanchor import replace_segments
+
+            moved = await replace_segments(
+                db,
+                version_id,
+                [
+                    {
+                        "ordinal": i,
+                        "text": seg.text,
+                        "token_count": estimate_tokens(seg.text),
+                        "loc_page_start": seg.page_no,
+                        "loc_page_end": seg.page_no,
+                        "loc_section": seg.section,
+                        "loc_char_start": seg.char_start,
+                        "loc_char_end": seg.char_end,
+                        "loc_slide": seg.slide_no,
+                        "loc_t_start_ms": seg.t_start_ms,
+                        "loc_t_end_ms": seg.t_end_ms,
+                        "loc_timeline": seg.timeline,
+                    }
+                    for i, seg in enumerate(segments)
+                ],
             )
+            if any(moved.values()):
+                doc.info = {**(doc.info or {}), "reprocess": moved}
             version = await db.get(SourceVersion, version_id)
             version.page_count = doc.page_count
             version.extractor = doc.extractor
@@ -258,6 +264,7 @@ async def extract_source(ctx: JobContext) -> dict[str, Any]:
                     if "pages_without_text" in doc.info
                     else {}
                 ),
+                **({"reprocess": doc.info["reprocess"]} if "reprocess" in doc.info else {}),
             }
             db.add(embed_job(version_id))
             db.add(refs_job(version_id))
@@ -328,6 +335,7 @@ async def embed_source(ctx: JobContext) -> dict[str, Any]:
                 )
                 .where(
                     SourceSegment.source_version_id == version_id,
+                    SourceSegment.superseded_at.is_(None),
                     SegmentEmbedding.segment_id.is_(None),
                 )
                 .order_by(SourceSegment.ordinal)

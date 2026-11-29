@@ -19,7 +19,10 @@ import { SourceEdit } from "@/components/SourceEdit";
 import { Chapters } from "@/components/Chapters";
 import { useMe } from "@/lib/useMe";
 
-type Version = { id: string; mime: string; original_filename: string | null; origin: string; stored: boolean; page_count: number | null };
+type Version = {
+  id: string; mime: string; original_filename: string | null; origin: string; stored: boolean; page_count: number | null;
+  extraction_info?: { reprocess?: { reanchored: number; kept_old: number; citations_not_found: number } } | null;
+};
 type Source = {
   id: string; title: string; kind: string; status: string; authors_text: string | null; url: string | null;
   publication_id: string | null; sections: string[]; versions: Version[]; disciplines: { id: string; name: string }[];
@@ -71,6 +74,7 @@ export default function SourcePage() {
 
   if (!s) return <main><Header user={user} /><p className={msg ? "error" : "muted"}>{msg?.text ?? "Cargando…"}</p></main>;
   const v = s.versions.at(-1);
+  const reprocessed = v?.extraction_info?.reprocess ?? null;
   const bySection = new Map<string, Related["related"]>();
   rel?.related.forEach((r) => (r.sections.length ? r.sections : ["recursos"]).forEach((k) => bySection.set(k, [...(bySection.get(k) ?? []), r])));
 
@@ -211,6 +215,26 @@ export default function SourcePage() {
             Volver a descargar de YouTube
           </button>{" "}
           <span className="muted" style={{ fontSize: "0.85rem" }}>Útil si la transcripción salió en otro idioma o incompleta.</span>
+        </p>
+      )}
+      {v && v.stored && ["ready", "failed"].includes(s.status) && !s.url?.startsWith("https://www.youtube.com/") && (
+        <p className="card">
+          <button onClick={() => {
+            if (confirm("¿Volver a extraer el texto de este archivo? Las citas que ya tienes se recolocan en el texto nuevo; si alguna frase ya no aparece, su cita se conserva sobre el texto anterior, marcado como tal. No se borra nada."))
+              act(() => api(`/api/sources/${id}/reprocess`, { method: "POST" }), "Extrayendo de nuevo; tardará unos minutos.");
+          }}>
+            Volver a extraer el texto
+          </button>{" "}
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            Útil tras una mejora del extractor o del OCR. Tus afirmaciones, tarjetas y definiciones siguen citando su frase.
+          </span>
+          {reprocessed && (reprocessed.reanchored > 0 || reprocessed.kept_old > 0) && (
+            <span className="muted" style={{ display: "block", fontSize: "0.85rem", marginTop: 6 }}>
+              Última vez: {reprocessed.reanchored} cita(s) recolocada(s) en el texto nuevo
+              {reprocessed.kept_old > 0 && <>; {reprocessed.citations_not_found} ya no aparecen tal cual y siguen
+                citando el texto anterior ({reprocessed.kept_old} fragmento(s), marcados «texto anterior» al leer)</>}.
+            </span>
+          )}
         </p>
       )}
       {s.status === "ready" && (

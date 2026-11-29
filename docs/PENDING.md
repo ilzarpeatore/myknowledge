@@ -64,7 +64,9 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 📄 Criterio de aceptación de la Fase 1 con 3 documentos reales solapados.
 - [ ] 📄 Docling con PDFs reales: en algunas maquetaciones coloca el título de una tabla después de la tabla; una tabla sin bordes de 2 filas no se detectó.
 - [ ] 📄 Búsqueda por significado: el umbral (0,80) no separa bien lo irrelevante; ajustar con datos reales.
-- [ ] Extracciones versionadas (D-14): hoy una fuente con citas no se puede reprocesar.
+- [x] 2026-11-29 Reprocesar una fuente ya citada (D-14, resuelto por recolocación en vez de versiones): el texto nuevo sustituye al anterior y cada cita se mueve a donde está ahora su frase (evidencias, tarjetas y preguntas por su cita literal; evidencias de relaciones, origen de alias y citas guardadas en definiciones, resúmenes y lecturas por el fragmento que contiene el texto). Lo que ya no aparece tal cual no se borra: su fragmento se conserva al final marcado «texto anterior» (migración 0037), fuera de la búsqueda, la extracción y las referencias. Botón «Volver a extraer el texto» en la página de la fuente, con el resultado de la última vez.
+- [ ] Los fragmentos «texto anterior» siguen apareciendo en algunos listados internos (análisis cruzado, mapa de cobertura); son pocos y están marcados, pero convendría excluirlos también allí.
+- [ ] YouTube «Volver a descargar» sigue negándose si la transcripción está citada (crea una versión nueva, no recoloca entre versiones).
 - [ ] Propuestas de cambio (`change_proposals`): de momento se usan `review_tasks`.
 
 ## Fase 2 — Grafo de conocimiento

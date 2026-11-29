@@ -172,7 +172,9 @@ async def estimate(
         await db.scalars(
             select(SourceSegment)
             .where(
-                SourceSegment.source_version_id == version_id, SourceSegment.ordinal > after_ordinal
+                SourceSegment.source_version_id == version_id,
+                SourceSegment.ordinal > after_ordinal,
+                SourceSegment.superseded_at.is_(None),
             )
             .order_by(SourceSegment.ordinal)
         )
@@ -460,6 +462,7 @@ async def extract_knowledge(ctx: JobContext) -> dict[str, Any]:
                 .where(
                     SourceSegment.source_version_id == version_id,
                     SourceSegment.ordinal > ex.last_ordinal,
+                    SourceSegment.superseded_at.is_(None),
                 )
                 .order_by(SourceSegment.ordinal)
             )

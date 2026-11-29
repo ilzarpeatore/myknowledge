@@ -49,7 +49,7 @@ KEYWORD_SQL = text(
     FROM source_segments seg
     JOIN source_versions v ON v.id = seg.source_version_id
     JOIN sources s ON s.id = v.source_id, q
-    WHERE seg.tsv @@ q.query AND s.status <> 'archived'
+    WHERE seg.tsv @@ q.query AND s.status <> 'archived' AND seg.superseded_at IS NULL
       AND (CAST(:sources AS uuid[]) IS NULL OR s.id = ANY(CAST(:sources AS uuid[])))
     ORDER BY score DESC, s.title, seg.ordinal
     LIMIT :limit
@@ -63,7 +63,7 @@ SEMANTIC_SQL = text(
     JOIN source_segments seg ON seg.id = e.segment_id
     JOIN source_versions v ON v.id = seg.source_version_id
     JOIN sources s ON s.id = v.source_id
-    WHERE e.model = :model AND s.status <> 'archived'
+    WHERE e.model = :model AND s.status <> 'archived' AND seg.superseded_at IS NULL
       AND (CAST(:sources AS uuid[]) IS NULL OR s.id = ANY(CAST(:sources AS uuid[])))
     ORDER BY e.embedding <=> CAST(:qv AS vector)
     LIMIT :limit

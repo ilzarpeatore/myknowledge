@@ -167,6 +167,10 @@ class SourceSegment(Base):
     # Timed media: [[offset in text, start ms], ...], one entry per cue.
     loc_timeline: Mapped[list[list[int]] | None] = mapped_column(JSONB)
     speaker: Mapped[str | None] = mapped_column(Text)
+    # Set when the source was reprocessed and this fragment's text is no longer in the
+    # new extraction, but something still cites it: it is kept (after the new ones)
+    # so no citation is lost, and shown as «texto anterior».
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tsv: Mapped[Any] = mapped_column(TSVECTOR, Computed(TSV_EXPR, persisted=True))
 
 
