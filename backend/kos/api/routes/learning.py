@@ -399,10 +399,13 @@ async def get_course(course_id: uuid.UUID, db: DbDep, _: UserDep):
                         "position": lesson.position,
                         "duration_minutes": lesson.duration_minutes,
                         "url": lesson.url,
+                        # The list only needs to know *whether* there are notes: the
+                        # text of 98 lessons is payload nobody reads until it is opened
+                        # (GET /lessons/{id}/progress).
                         "progress": {
                             "status": p.status if p else "not_started",
                             "time_spent_minutes": p.time_spent_minutes if p else 0,
-                            "notes": p.notes if p else None,
+                            "has_notes": bool(p and p.notes),
                             "completed_at": p.completed_at if p else None,
                             "understanding": p.understanding if p else None,
                         },
@@ -542,11 +545,29 @@ async def set_progress(lesson_id: uuid.UUID, body: ProgressIn, db: DbDep, _: Use
         p.notes = body.notes
     p.last_access_at = now
     await db.commit()
+    return _progress_out(lesson_id, p)
+
+
+def _progress_out(lesson_id: uuid.UUID, p: LessonProgress | None) -> dict[str, Any]:
+    """What the lesson lists show. The caller applies it to the row it changed
+    instead of reloading the whole course (98 lessons for one checkbox)."""
     return {
         "lesson_id": str(lesson_id),
-        "status": p.status,
-        "time_spent_minutes": p.time_spent_minutes,
+        "status": p.status if p else "not_started",
+        "time_spent_minutes": p.time_spent_minutes if p else 0,
+        "has_notes": bool(p and p.notes),
+        "completed_at": p.completed_at if p else None,
+        "understanding": p.understanding if p else None,
     }
+
+
+@router.get("/lessons/{lesson_id}/progress")
+async def get_progress(lesson_id: uuid.UUID, db: DbDep, _: UserDep):
+    """One lesson's progress, notes included: what the list leaves out."""
+    if await db.get(Lesson, lesson_id) is None:
+        raise _404("lección")
+    p = await db.get(LessonProgress, lesson_id)
+    return {**_progress_out(lesson_id, p), "notes": p.notes if p else None}
 
 
 # ---- materials ------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 """Learning Center, including the Phase 3 acceptance criteria (ROADMAP)."""
 
+import uuid
+
 from sqlalchemy import select
 
 import kos.ingestion.pipeline  # noqa: F401  (registers job handlers)
@@ -70,15 +72,21 @@ async def test_progress_is_recorded_and_aggregated(auth_client):
         f"/api/lessons/{l1['id']}/progress",
         json={"status": "completed", "add_minutes": 45, "notes": "Repasar RIR"},
     )
+    # the answer carries the whole progress of that lesson: the list applies it to the
+    # row it changed instead of reloading the course (98 lessons for one checkbox)
     assert r.json()["time_spent_minutes"] == 45
+    assert r.json()["status"] == "completed" and r.json()["has_notes"] is True
     await auth_client.put(f"/api/lessons/{l1['id']}/progress", json={"add_minutes": 15})
     detail = (await auth_client.get(f"/api/courses/{c['id']}")).json()
     p1 = detail["modules"][0]["lessons"][0]["progress"]
-    assert (
-        p1["status"] == "completed"
-        and p1["time_spent_minutes"] == 60
-        and p1["notes"] == "Repasar RIR"
-    )
+    assert p1["status"] == "completed" and p1["time_spent_minutes"] == 60
+    # the list says *whether* there are notes; the text is not in it
+    assert p1["has_notes"] is True and "notes" not in p1
+    one = (await auth_client.get(f"/api/lessons/{l1['id']}/progress")).json()
+    assert one["notes"] == "Repasar RIR" and one["time_spent_minutes"] == 60
+    empty = (await auth_client.get(f"/api/lessons/{l2['id']}/progress")).json()
+    assert empty["notes"] is None and empty["has_notes"] is False
+    assert empty["status"] == "not_started" and empty["time_spent_minutes"] == 0
     nxt = detail["progress"].pop("next_lesson")
     assert detail["progress"] == {"lessons": 2, "completed": 1, "minutes": 60, "percent": 50}
     assert nxt["title"] == "Lección 1.2"  # the first one not completed
@@ -86,6 +94,11 @@ async def test_progress_is_recorded_and_aggregated(auth_client):
     assert programs[0]["percent"] == 50 and programs[0]["courses"] == 1
     ov = (await auth_client.get("/api/learning/overview")).json()
     assert ov["in_progress"][0]["title"] == "Curso A" and ov["counts"]["courses"] == 1
+
+
+async def test_the_progress_of_a_lesson_that_does_not_exist_is_404(auth_client):
+    r = await auth_client.get(f"/api/lessons/{uuid.uuid4()}/progress")
+    assert r.status_code == 404
 
 
 async def test_material_lesson_must_belong_to_course(auth_client):
