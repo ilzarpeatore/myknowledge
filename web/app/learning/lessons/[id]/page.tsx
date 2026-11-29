@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { api, ApiError } from "@/lib/api";
+import { ScopeKnowledge } from "@/components/ScopeKnowledge";
 import { money } from "@/lib/chapters";
 import { sourceHref } from "@/lib/knowledge";
 import { useMe } from "@/lib/useMe";
@@ -98,6 +99,20 @@ export default function LessonPage() {
       </div>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
 
+      <h2 style={{ marginBottom: 4 }}>Conocimiento de esta lección</h2>
+      <div className="card">
+        <p className="muted" style={{ fontSize: "0.85rem", marginTop: 0 }}>
+          Lo que se ha extraído de su propio material: conceptos y afirmaciones, cada una
+          con su cita. No cuesta nada consultarlo.
+        </p>
+        <ScopeKnowledge scope="lesson" id={id} />
+      </div>
+
+      <h2 style={{ marginBottom: 4 }}>Conocimiento ampliado{r ? "" : " (lectura de comprensión)"}</h2>
+      <p className="muted" style={{ fontSize: "0.85rem", marginTop: 0 }}>
+        Lo anterior más lo que aportan tus otras fuentes de la biblioteca sobre los mismos
+        temas, y la explicación de la IA. Cada capa, marcada.
+      </p>
       {!r ? (
         <div className="card" style={{ marginTop: 12 }}>
           {d.generating ? <p className="muted" style={{ margin: 0 }}>Preparando la lectura… (suele tardar un minuto; si el sistema está procesando un libro, espera su turno)</p> : (

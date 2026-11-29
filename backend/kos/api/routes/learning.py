@@ -7,28 +7,25 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import Select, distinct, func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from kos.api.deps import DbDep, UserDep
 from kos.knowledge.service import slugify
 from kos.models import (
     AuditLog,
-    ClaimEntity,
     Course,
     CourseMaterial,
     CourseModule,
     Discipline,
     Entity,
-    Evidence,
     Lesson,
     LessonProgress,
     Person,
     Program,
     Source,
-    SourceSegment,
-    SourceVersion,
 )
+from kos.study import knowledge_view as kv
 
 router = APIRouter(prefix="/api", tags=["learning"])
 Status = Literal["pending", "in_progress", "paused", "completed", "archived"]
@@ -619,39 +616,15 @@ async def remove_material(material_id: uuid.UUID, db: DbDep, _: UserDep):
 # ---- course <-> concept links (derived from evidence) ---------------------------------
 
 
-def _concepts_query():
-    """Entities whose claims cite segments of a course's materials."""
-    return (
-        select(
-            CourseMaterial.course_id,
-            CourseMaterial.lesson_id,
-            Entity.id,
-            Entity.slug,
-            Entity.canonical_name,
-            func.count(distinct(Evidence.claim_id)).label("claims"),
-        )
-        .join(SourceVersion, SourceVersion.source_id == CourseMaterial.source_id)
-        .join(SourceSegment, SourceSegment.source_version_id == SourceVersion.id)
-        .join(Evidence, Evidence.segment_id == SourceSegment.id)
-        .join(ClaimEntity, ClaimEntity.claim_id == Evidence.claim_id)
-        .join(Entity, Entity.id == ClaimEntity.entity_id)
-        .where(Entity.status.in_(("active", "proposed")))
-        .group_by(CourseMaterial.course_id, CourseMaterial.lesson_id, Entity.id)
-    )
+# The query and the merge live in kos.study.knowledge_view, which also serves the
+# per-lesson and per-module views: the same claims, grouped at three levels.
+_concepts_query = kv.concepts_query
 
 
 @router.get("/courses/{course_id}/concepts")
 async def course_concepts(course_id: uuid.UUID, db: DbDep, _: UserDep):
     rows = (await db.execute(_concepts_query().where(CourseMaterial.course_id == course_id))).all()
-    merged: dict[uuid.UUID, dict[str, Any]] = {}
-    for _cid, lesson_id, eid, slug, name, claims in rows:
-        e = merged.setdefault(
-            eid, {"id": str(eid), "slug": slug, "name": name, "claims": 0, "lessons": []}
-        )
-        e["claims"] += claims
-        if lesson_id:
-            e["lessons"].append(str(lesson_id))
-    return sorted(merged.values(), key=lambda e: (-e["claims"], e["name"]))
+    return kv.merge_concepts(rows)
 
 
 @router.get("/entities/{entity_id}/courses")
