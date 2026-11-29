@@ -10,6 +10,7 @@ from kos.api.routes import (
     auth,
     chapters,
     concepts,
+    course_import,
     definitions,
     evidence,
     extraction,
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     app.include_router(search.router)
     app.include_router(ai.router)
     app.include_router(knowledge.router)
+    app.include_router(course_import.router)
     app.include_router(learning.router)
     app.include_router(graph.router)
     app.include_router(extraction.router)

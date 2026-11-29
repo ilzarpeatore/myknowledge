@@ -153,6 +153,13 @@ En **Importar** (menú «Fuentes») traes lo que ya tienes en otros programas. S
 
 ## 7. Aprendizaje y estudio
 - **Aprendizaje:** formaciones, cursos, módulos y lecciones, con su progreso, tiempo y apuntes; asocia a cada lección sus materiales. Cada curso muestra sus conceptos.
+- **Importar un curso entero desde su carpeta** (Aprendizaje → «Importar un curso entero»): eliges la carpeta del curso tal como la tienes en tu ordenador (o un `.zip` de ella, que es lo que sirve en el móvil) y se crea todo de una vez:
+  - cada carpeta es un **módulo**; dentro, cada archivo es una **lección**, y cada subcarpeta es una lección con todos sus archivos (diapositivas, grabación, subtítulos, apuntes);
+  - lo que esté suelto arriba del todo es material de todo el curso; si no hay carpetas, cada archivo es una lección de un único módulo;
+  - los números del principio («01 », «Módulo 3 - », «Clase 2.») ordenan (el 10 va después del 9) pero no salen en los títulos;
+  - antes de crear nada ves la estructura, cuántos archivos son, cuánto pesan, qué se queda fuera (formatos que no admite, archivos de sistema) y, si hay audio o vídeo, el aviso de que se transcribirán;
+  - puedes poner el título, el profesor (pasa a ser el autor de los archivos) y la rama;
+  - los archivos se suben uno a uno con su barra de progreso; uno que ya estaba en la biblioteca no se guarda dos veces, y si alguno falla el curso se crea igual y te dice cuáles faltan.
 - **Crear el curso desde sus materiales:** añade los documentos del curso (las diapositivas en PDF) y pulsa «Crear la estructura desde los materiales». Con **diapositivas** (poco texto por página): un módulo por documento y una lección por bloque; los apartados van como secciones de la lectura, y solo se parte en apartados un bloque de más de 25 diapositivas. Con **un libro** como único material: sus capítulos son los módulos, y los capítulos de más de 10 páginas se parten en lecciones por apartados. Lo que haya antes del primer capítulo, si tiene contenido, es una lección de «Introducción». Portada, índice y bibliografía no son lecciones. Se puede rehacer (sustituye módulos, lecciones y su progreso, y lo pide confirmar) o ajustar a mano.
 - **Estudiar una lección** (pulsa su título): «Preparar la lectura» (ves el coste antes; unos céntimos) genera una lectura de comprensión en tres capas que se distinguen a simple vista:
   - **texto normal:** lo que dice el material, cada punto con su página y la cita comprobada en la diapositiva;

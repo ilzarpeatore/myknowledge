@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { CourseImport } from "@/components/CourseImport";
 import { Header } from "@/components/Header";
 import { api, ApiError } from "@/lib/api";
 import { Bar, STATUS, hours, type Course } from "@/lib/learning";
@@ -74,6 +75,10 @@ export default function LearningPage() {
       </form>
 
       <h2>Cursos</h2>
+      <details className="add-box" id="importar-curso">
+        <summary><strong>Importar un curso entero desde su carpeta</strong> <span className="muted" style={{ fontSize: "0.85rem" }}>(módulos, lecciones y archivos de una vez)</span></summary>
+        <CourseImport onDone={load} />
+      </details>
       <div className="card table-wrap">
         {courses.length === 0 ? <p className="muted">Todavía no hay cursos.</p> : (
           <table>

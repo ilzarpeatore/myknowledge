@@ -58,6 +58,11 @@ export default function ImportsPage() {
         Primero se mira el archivo y se dice qué haría; nada se guarda hasta que lo confirmas, e
         importar dos veces no duplica nada.
       </p>
+      <p className="card" style={{ marginBottom: 0 }}>
+        ¿Un curso entero (carpetas de módulos con sus clases)? Impórtalo desde{" "}
+        <Link href="/learning#importar-curso">Aprendizaje → Importar un curso entero</Link>: crea los
+        módulos y las lecciones con cada archivo en su sitio.
+      </p>
       <Bibliography />
       <Highlights />
     </main>

@@ -79,6 +79,9 @@ Leyenda: 🔑 necesita la clave de Anthropic · 📄 necesita material real · �
 - [ ] 📄 Validar con un curso real.
 - [ ] La interfaz no permite aún editar profesor, fechas, objetivos, URL ni descripción de formaciones y cursos (la API sí).
 - [ ] Reordenar módulos y lecciones desde la interfaz (la API admite `position`).
+- [x] 2026-11-29 Importar un curso entero desde su carpeta o un `.zip`: carpeta = módulo, archivo o subcarpeta = lección, números de orden fuera de los títulos y en orden natural, material suelto = de todo el curso, vista previa con lo que se queda fuera y aviso de transcripción, profesor y rama para todo, subida archivo a archivo con progreso, sin duplicar lo que ya estaba. Comprobado en el navegador con una carpeta real de prueba.
+- [ ] Importar un curso dos veces crea dos cursos (los archivos no se duplican). Para añadir clases nuevas a un curso ya importado, de momento se suben y se asocian a mano.
+- [ ] «Rehacer desde los materiales» en un curso importado lo reconstruye con la regla antigua (un módulo por documento): no pulsarlo en cursos importados por carpeta.
 
 ## Fase 4 — Evidencia científica
 - [x] 2026-11-26 Fichas de estudios: DOI (Crossref), tipo, diseño, muestra, variables, resultados, limitaciones, calidad metodológica («no evaluada» por defecto).
