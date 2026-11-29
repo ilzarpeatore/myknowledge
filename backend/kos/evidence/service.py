@@ -219,17 +219,14 @@ async def link_source(db: AsyncSession, source: Source, publication_id: uuid.UUI
     return changed
 
 
-async def summary(db: AsyncSession, pub: Publication) -> dict[str, Any]:
-    claims = await db.scalar(
-        select(func.count()).select_from(Claim).where(Claim.publication_id == pub.id)
-    )
-    sources = (
-        await db.execute(select(Source.id, Source.title).where(Source.publication_id == pub.id))
-    ).all()
-    from kos.references.bibimport import study_authors
-
+def _summary_row(
+    pub: Publication,
+    claims: int,
+    sources: list[dict[str, str]],
+    authors: list[dict[str, str]],
+) -> dict[str, Any]:
     return {
-        "authors": await study_authors(db, pub.id),
+        "authors": authors,
         "id": str(pub.id),
         **{k: getattr(pub, k) for k in BIBLIO_FIELDS + METHOD_FIELDS},
         "methodological_quality": pub.methodological_quality,
@@ -239,8 +236,57 @@ async def summary(db: AsyncSession, pub: Publication) -> dict[str, Any]:
         "metadata_fetched_at": pub.metadata_fetched_at,
         "created_at": pub.created_at,
         "claims": claims,
-        "sources": [{"id": str(i), "title": t} for i, t in sources],
+        "sources": sources,
     }
+
+
+async def summaries(db: AsyncSession, pubs: list[Publication]) -> list[dict[str, Any]]:
+    """The sheets of many studies with three queries in total (claims, linked sources
+    and authors), whatever their number: the Estudios list used to make three per
+    study."""
+    if not pubs:
+        return []
+    ids = [p.id for p in pubs]
+    claims = dict(
+        (
+            await db.execute(
+                select(Claim.publication_id, func.count())
+                .where(Claim.publication_id.in_(ids))
+                .group_by(Claim.publication_id)
+            )
+        ).all()
+    )
+    sources: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for pid, sid, title in (
+        await db.execute(
+            select(Source.publication_id, Source.id, Source.title)
+            .where(Source.publication_id.in_(ids))
+            .order_by(Source.title)
+        )
+    ).all():
+        sources.setdefault(pid, []).append({"id": str(sid), "title": title})
+    from kos.models import PublicationAuthor
+
+    authors: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for pid, person in (
+        await db.execute(
+            select(PublicationAuthor.publication_id, Person)
+            .join(Person, Person.id == PublicationAuthor.person_id)
+            .where(PublicationAuthor.publication_id.in_(ids))
+            .order_by(PublicationAuthor.publication_id, PublicationAuthor.position)
+        )
+    ).all():
+        authors.setdefault(pid, []).append(
+            {"id": str(person.id), "name": person.name, "role": person.role or ""}
+        )
+    return [
+        _summary_row(p, claims.get(p.id, 0), sources.get(p.id, []), authors.get(p.id, []))
+        for p in pubs
+    ]
+
+
+async def summary(db: AsyncSession, pub: Publication) -> dict[str, Any]:
+    return (await summaries(db, [pub]))[0]
 
 
 # ---- provenance ----------------------------------------------------------------------

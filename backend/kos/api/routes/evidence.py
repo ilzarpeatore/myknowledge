@@ -54,7 +54,7 @@ async def list_publications(db: DbDep, _: UserDep, q: str | None = Query(None, m
                 Publication.doi.ilike(like),
             )
         )
-    return [await ev.summary(db, p) for p in (await db.scalars(stmt.limit(200))).all()]
+    return await ev.summaries(db, list((await db.scalars(stmt.limit(200))).all()))
 
 
 class DOIIn(BaseModel):

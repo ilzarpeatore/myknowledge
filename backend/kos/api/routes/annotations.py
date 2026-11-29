@@ -245,17 +245,42 @@ async def listing(
 
 
 async def _concepts_of(db, anns: list[PdfAnnotation]) -> dict[uuid.UUID, dict[str, str]]:
-    """The concept of the claim or card made from each annotation, for a link."""
+    """The concept of the claim or card made from each annotation, for a link. Three
+    queries in total, whatever the number of highlights (it used to be up to three
+    per highlight)."""
+    claim_ids = {a.claim_id for a in anns if a.claim_id}
+    card_ids = {a.card_id for a in anns if a.card_id}
+    by_claim: dict[uuid.UUID, uuid.UUID] = {}
+    if claim_ids:
+        for cid, eid in (
+            await db.execute(
+                select(ClaimEntity.claim_id, ClaimEntity.entity_id)
+                .where(ClaimEntity.claim_id.in_(claim_ids))
+                .order_by(ClaimEntity.claim_id, ClaimEntity.role)
+            )
+        ).all():
+            by_claim.setdefault(cid, eid)
+    by_card: dict[uuid.UUID, uuid.UUID] = {}
+    if card_ids:
+        by_card = dict(
+            (
+                await db.execute(
+                    select(Flashcard.id, Flashcard.entity_id).where(Flashcard.id.in_(card_ids))
+                )
+            ).all()
+        )
+    wanted = {e for e in [*by_claim.values(), *by_card.values()] if e}
+    entities = {}
+    if wanted:
+        entities = {
+            e.id: e for e in (await db.scalars(select(Entity).where(Entity.id.in_(wanted)))).all()
+        }
     out: dict[uuid.UUID, dict[str, str]] = {}
     for a in anns:
-        eid = None
-        if a.claim_id:
-            eid = await db.scalar(
-                select(ClaimEntity.entity_id).where(ClaimEntity.claim_id == a.claim_id).limit(1)
-            )
+        eid = by_claim.get(a.claim_id) if a.claim_id else None
         if eid is None and a.card_id:
-            eid = await db.scalar(select(Flashcard.entity_id).where(Flashcard.id == a.card_id))
-        if eid and (e := await db.get(Entity, eid)):
+            eid = by_card.get(a.card_id)
+        if eid and (e := entities.get(eid)):
             out[a.id] = {"id": str(e.id), "slug": e.slug, "name": e.canonical_name}
     return out
 
