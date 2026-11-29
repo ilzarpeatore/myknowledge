@@ -57,11 +57,84 @@ def concepts_query():
     )
 
 
+async def lesson_fragments(
+    db: AsyncSession, lessons: list[Lesson]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The fragments each lesson actually covers.
+
+    Two ways to build a course, and both have to count. With one file per lesson the
+    fragments are those of its ``course_materials``. With a course built from the
+    chapters of a single document, the file hangs from the **course** and each lesson
+    is a page range recorded in ``lesson_parts`` — looking only at the materials of the
+    lesson left those courses showing nothing.
+    """
+    from kos.study import lessons as ls
+
+    out: dict[uuid.UUID, set[uuid.UUID]] = {lsn.id: set() for lsn in lessons}
+    if not lessons:
+        return out
+    rows = (
+        await db.execute(
+            select(CourseMaterial.lesson_id, SourceSegment.id)
+            .join(SourceVersion, SourceVersion.source_id == CourseMaterial.source_id)
+            .join(SourceSegment, SourceSegment.source_version_id == SourceVersion.id)
+            .where(CourseMaterial.lesson_id.in_(list(out)))
+        )
+    ).all()
+    for lesson_id, segment_id in rows:
+        out[lesson_id].add(segment_id)
+    for lsn in lessons:
+        parts = await ls.parts_of(db, lsn.id)
+        if parts:
+            out[lsn.id].update(seg.id for seg in await ls.segments_of(db, parts))
+    return out
+
+
+async def concepts_in(
+    db: AsyncSession, by_lesson: dict[uuid.UUID, set[uuid.UUID]]
+) -> list[tuple[uuid.UUID | None, uuid.UUID, str, str, int]]:
+    """``(lesson_id, entity_id, slug, name, claims)`` for those fragments. A claim
+    cited twice in the same lesson counts once."""
+    everything = set().union(*by_lesson.values()) if by_lesson else set()
+    if not everything:
+        return []
+    rows = (
+        await db.execute(
+            select(
+                Evidence.segment_id,
+                Entity.id,
+                Entity.slug,
+                Entity.canonical_name,
+                Evidence.claim_id,
+            )
+            .join(ClaimEntity, ClaimEntity.claim_id == Evidence.claim_id)
+            .join(Entity, Entity.id == ClaimEntity.entity_id)
+            .where(Evidence.segment_id.in_(everything), Entity.status.in_(("active", "proposed")))
+        )
+    ).all()
+    where_is: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for lesson_id, segs in by_lesson.items():
+        for seg in segs:
+            where_is.setdefault(seg, []).append(lesson_id)
+    seen: dict[tuple[uuid.UUID, uuid.UUID], set[uuid.UUID]] = {}
+    names: dict[uuid.UUID, tuple[str, str]] = {}
+    for segment_id, eid, slug, name, claim_id in rows:
+        names[eid] = (slug, name)
+        for lesson_id in where_is.get(segment_id, []):
+            seen.setdefault((lesson_id, eid), set()).add(claim_id)
+    return [
+        (lesson_id, eid, names[eid][0], names[eid][1], len(claims))
+        for (lesson_id, eid), claims in seen.items()
+    ]
+
+
 def merge_concepts(rows) -> list[dict[str, Any]]:
     """One entry per concept, with the lessons it appears in. A concept cited in five
     lessons of a module is one concept, not five."""
     merged: dict[uuid.UUID, dict[str, Any]] = {}
-    for _course_id, lesson_id, eid, slug, name, claims in rows:
+    for row in rows:
+        # the course query carries the course id first; the fragment one does not
+        lesson_id, eid, slug, name, claims = row[-5:]
         e = merged.setdefault(
             eid, {"id": str(eid), "slug": slug, "name": name, "claims": 0, "lessons": []}
         )
@@ -77,9 +150,15 @@ async def materials_of(
     course_id: uuid.UUID | None = None,
     module_id: uuid.UUID | None = None,
     lesson_id: uuid.UUID | None = None,
-) -> list[tuple[CourseMaterial, Source]]:
-    """The materials of a lesson, of every lesson of a module, or of a whole course
-    (course-wide materials included)."""
+    lessons: list[Lesson] | None = None,
+) -> list[tuple[CourseMaterial | None, Source]]:
+    """What a lesson, a module or a course is made of.
+
+    Besides the sources attached to it, a lesson built from a chapter of a course-wide
+    document is made of *that* document: without it the scope looked to have nothing to
+    extract, and extraction is per source anyway, so extracting it covers every lesson
+    that reads a piece of it. Those come back with no ``CourseMaterial`` row.
+    """
     q = (
         select(CourseMaterial, Source)
         .join(Source, Source.id == CourseMaterial.source_id)
@@ -93,11 +172,23 @@ async def materials_of(
         )
     else:
         q = q.where(CourseMaterial.course_id == course_id)
-    return list((await db.execute(q)).all())
+    out: list[tuple[CourseMaterial | None, Source]] = list((await db.execute(q)).all())
+    if course_id is None and lessons:  # a lesson or a module: add what its parts read
+        from kos.study import lessons as ls
+
+        seen = {s.id for _cm, s in out}
+        for lsn in lessons:
+            for part in await ls.parts_of(db, lsn.id):
+                version = await db.get(SourceVersion, part.source_version_id)
+                source = await db.get(Source, version.source_id) if version else None
+                if source is not None and source.id not in seen:
+                    seen.add(source.id)
+                    out.append((None, source))
+    return out
 
 
 async def extraction_state(
-    db: AsyncSession, pairs: list[tuple[CourseMaterial, Source]], *, estimate: bool = True
+    db: AsyncSession, pairs: list[tuple[CourseMaterial | None, Source]], *, estimate: bool = True
 ) -> dict[str, Any]:
     """Per material: is its text ready, has its knowledge been extracted, and what
     would the rest cost. The same source in two lessons is counted once."""
@@ -126,7 +217,7 @@ async def extraction_state(
             "source_id": str(s.id),
             "title": s.title,
             "kind": s.kind,
-            "lesson_id": str(cm.lesson_id) if cm.lesson_id else None,
+            "lesson_id": str(cm.lesson_id) if cm is not None and cm.lesson_id else None,
             "text_status": s.status,
             "extraction": state,
             "usd": None,
