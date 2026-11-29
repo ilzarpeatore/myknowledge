@@ -131,6 +131,8 @@ class LocalBlobStore:
             info = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        if not isinstance(info, dict):
+            return None
         return path if info.get("owner") == owner else None
 
     def release_held(self, token: str) -> None:
