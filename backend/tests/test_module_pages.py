@@ -9,6 +9,7 @@ pide nada.
 
 import uuid
 
+import kos.study.module_pages_ai  # noqa: F401  (registers the module.page handler)
 from kos.ai import providers
 from kos.ai.providers import ProviderResult, Usage
 from kos.knowledge import pages_ai as pai
