@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Header } from "@/components/Header";
 import { ModuleQuizzes } from "@/components/ModuleQuizzes";
+import { ScopeKnowledge } from "@/components/ScopeKnowledge";
 import { api, ApiError } from "@/lib/api";
 import { Bar, STATUS, hours, type Course } from "@/lib/learning";
 import type { QuizSummary } from "@/lib/study";
@@ -19,26 +20,23 @@ type LessonT = {
 };
 type ModuleT = { id: string; title: string; lessons: LessonT[] };
 type Detail = Course & { modules: ModuleT[]; materials: Material[] };
-type Concept = { id: string; slug: string; name: string; claims: number; lessons: string[] };
 type SourceLite = { id: string; title: string };
 
 const LESSON_STATUS: Record<string, string> = { not_started: "Sin empezar", in_progress: "En curso", completed: "Completada" };
 /** A material is text to cite only once the server has read (or transcribed) it, and
  *  that runs in the background for hours on a big course. Saying so beats silence. */
 const MAT_STATUS: Record<string, string> = { uploaded: "en cola", processing: "procesando…", failed: "falló", archived: "archivado" };
-const CONCEPTS_SHOWN = 20;
 
 export default function CoursePage() {
   const user = useMe();
   const { id } = useParams<{ id: string }>();
   const [c, setC] = useState<Detail | null>(null);
-  const [concepts, setConcepts] = useState<Concept[]>([]);
   const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
   const [sources, setSources] = useState<SourceLite[] | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [know, setKnow] = useState<Set<string>>(new Set());
   const [placed, setPlaced] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [allConcepts, setAllConcepts] = useState(false);
   const [newModule, setNewModule] = useState("");
   const [newLesson, setNewLesson] = useState<Record<string, string>>({});
   const [mat, setMat] = useState({ source_id: "", lesson_id: "" });
@@ -51,13 +49,10 @@ export default function CoursePage() {
     () => api<QuizSummary[]>(`/api/quizzes?course_id=${id}`).then(setQuizzes).catch(() => {}),
     [id],
   );
-  const load = useCallback(async () => {
-    const [d, k] = await Promise.all([
-      api<Detail>(`/api/courses/${id}`),
-      api<Concept[]>(`/api/courses/${id}/concepts`),
-    ]);
-    setC(d); setConcepts(k);
-  }, [id]);
+  const load = useCallback(
+    () => api<Detail>(`/api/courses/${id}`).then(setC),
+    [id],
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -158,9 +153,16 @@ export default function CoursePage() {
     });
   }
 
+  // The knowledge of a module is only asked for when its block is opened.
+  function setKnowFor(moduleId: string, isOpen: boolean) {
+    setKnow((prev) => {
+      const n = new Set(prev);
+      if (isOpen) n.add(moduleId); else n.delete(moduleId);
+      return n;
+    });
+  }
+
   if (!c) return <main><Header user={user} /><p className={msg ? "error" : "muted"}>{msg?.text ?? "Cargando…"}</p></main>;
-  const lessonName = (lid: string) => lessons.find((l) => l.id === lid)?.title;
-  const shownConcepts = allConcepts ? concepts : concepts.slice(0, CONCEPTS_SHOWN);
 
   return (
     <main>
@@ -241,6 +243,11 @@ export default function CoursePage() {
             {isOpen && (
               <>
                 <ModuleQuizzes moduleId={m.id} items={quizzesOf[m.id] ?? []} onChanged={loadQuizzes} />
+                <details style={{ marginTop: 8 }} open={know.has(m.id)}
+                  onToggle={(e) => setKnowFor(m.id, (e.currentTarget as HTMLDetailsElement).open)}>
+                  <summary style={{ cursor: "pointer" }}>Conocimiento de este módulo</summary>
+                  {know.has(m.id) && <ScopeKnowledge scope="module" id={m.id} />}
+                </details>
                 {m.lessons.length > 0 && (
                   <table>
                     <thead>
@@ -356,24 +363,12 @@ export default function CoursePage() {
         )}
       </div>
 
-      <h2>Conceptos de este curso ({concepts.length}) <Link className="badge" href={`/study?course=${c.id}`}>lagunas de este curso</Link></h2>
+      <h2>
+        Conocimiento de este curso{" "}
+        <Link className="badge" href={`/study?course=${c.id}`}>lagunas de este curso</Link>
+      </h2>
       <div className="card">
-        {concepts.length === 0 ? <p className="muted" style={{ margin: 0 }}>Aparecerán cuando haya afirmaciones que citen los materiales de este curso.</p> : (
-          <>
-            {shownConcepts.map((k) => (
-              <div key={k.id}>
-                <Link href={`/concepts/${k.slug}`}>{k.name}</Link> <span className="muted">· {k.claims} afirmación(es){k.lessons.length ? ` · ${k.lessons.map(lessonName).filter(Boolean).join(", ")}` : ""}</span>
-              </div>
-            ))}
-            {concepts.length > CONCEPTS_SHOWN && (
-              <p style={{ marginBottom: 0 }}>
-                <button onClick={() => setAllConcepts(!allConcepts)}>
-                  {allConcepts ? `Ver solo los ${CONCEPTS_SHOWN} primeros` : `Ver los ${concepts.length - CONCEPTS_SHOWN} restantes`}
-                </button>
-              </p>
-            )}
-          </>
-        )}
+        <ScopeKnowledge scope="course" id={c.id} />
       </div>
     </main>
   );
