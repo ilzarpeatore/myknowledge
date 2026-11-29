@@ -179,16 +179,12 @@ async def test_the_preview_keeps_the_zip_so_it_only_travels_once(auth_client):
     held = preview.json()["held_id"]
     assert held and preview.json()["held_hours"] >= 1
 
-    r = await auth_client.post(
-        "/api/imports/course", data={"dry_run": "false", "held_id": held}
-    )
+    r = await auth_client.post("/api/imports/course", data={"dry_run": "false", "held_id": held})
     assert r.status_code == 200, r.text
     assert r.json()["failed"] == [] and r.json()["materials_linked"] == 2
 
     # imported, so the .zip is not kept around: the same id is gone
-    gone = await auth_client.post(
-        "/api/imports/course", data={"dry_run": "false", "held_id": held}
-    )
+    gone = await auth_client.post("/api/imports/course", data={"dry_run": "false", "held_id": held})
     assert gone.status_code == 410
 
 
