@@ -165,6 +165,52 @@ async def test_the_zip_flow_previews_then_creates_everything(auth_client):
     assert sources["total"] == 3 and again.json()["materials_linked"] == 3
 
 
+async def test_the_preview_keeps_the_zip_so_it_only_travels_once(auth_client):
+    """The preview parks the .zip and names it; the import sends that name back.
+    Uploading the same gigabytes twice is what this avoids."""
+    data = zip_of(
+        {
+            "Mi curso/01 Bases/01 Que es la fuerza.pdf": pdf("Que es la fuerza"),
+            "Mi curso/02 Practica/Clase 1/apuntes.md": b"# Apuntes\n\nSeries.\n",
+        }
+    )
+    preview = await auth_client.post("/api/imports/course", files={"file": ("curso.zip", data)})
+    assert preview.status_code == 200, preview.text
+    held = preview.json()["held_id"]
+    assert held and preview.json()["held_hours"] >= 1
+
+    r = await auth_client.post("/api/imports/course", data={"dry_run": "false", "held_id": held})
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] == [] and r.json()["materials_linked"] == 2
+
+    # imported, so the .zip is not kept around: the same id is gone
+    gone = await auth_client.post("/api/imports/course", data={"dry_run": "false", "held_id": held})
+    assert gone.status_code == 410
+
+
+async def test_an_unknown_held_id_asks_for_the_zip_again(auth_client):
+    r = await auth_client.post(
+        "/api/imports/course", data={"dry_run": "false", "held_id": "0" * 32}
+    )
+    assert r.status_code == 410
+    r = await auth_client.post("/api/imports/course", data={"dry_run": "false", "held_id": "no"})
+    assert r.status_code == 410
+
+
+async def test_the_zip_and_a_held_id_together_are_refused(auth_client):
+    r = await auth_client.post(
+        "/api/imports/course",
+        files={"file": ("curso.zip", zip_of({"c/a.md": b"# a"}))},
+        data={"held_id": "0" * 32},
+    )
+    assert r.status_code == 400
+
+
+async def test_neither_a_zip_nor_a_held_id_is_refused(auth_client):
+    r = await auth_client.post("/api/imports/course", data={"dry_run": "true"})
+    assert r.status_code == 400
+
+
 async def test_a_file_that_is_not_a_zip_is_refused(auth_client):
     r = await auth_client.post(
         "/api/imports/course", files={"file": ("curso.zip", b"no soy un zip")}
