@@ -22,6 +22,7 @@ from kos.models import (
     Evidence,
     Job,
     KnowledgeExtraction,
+    LessonPart,
     SourceSegment,
     SourceVersion,
 )
@@ -190,3 +191,50 @@ async def test_knowledge_of_something_that_does_not_exist_is_404(auth_client):
     assert (
         await auth_client.post(f"/api/modules/{missing}/knowledge-extraction")
     ).status_code == 404
+
+
+async def test_a_course_built_from_the_chapters_of_one_document_is_not_empty(auth_client, db):
+    """Regresion: el curso INK tiene UN documento colgado del curso y sus lecciones
+    salen de sus capitulos (`lesson_parts`), no de materiales por leccion. Mirando solo
+    `course_materials` el modulo salia con 0 conceptos y 0/0 materiales, y el boton de
+    redactar la pagina quedaba deshabilitado."""
+    c, m, l1, l2 = await course_with_two_lessons(auth_client)
+    s = await upload(auth_client, "apuntes.md", TEXT)
+    # colgado del CURSO, no de una leccion
+    r = await auth_client.post(
+        f"/api/courses/{c['id']}/materials", json={"source_id": s["id"], "lesson_id": None}
+    )
+    assert r.status_code in (200, 201), r.text
+    await run_jobs()
+    version = await db.scalar(
+        select(SourceVersion).where(SourceVersion.source_id == uuid.UUID(s["id"]))
+    )
+    for lesson in (l1, l2):  # cada leccion lee un trozo de ese documento
+        db.add(
+            LessonPart(
+                lesson_id=uuid.UUID(lesson["id"]),
+                position=0,
+                source_version_id=version.id,
+                kind="slides",
+            )
+        )
+    await db.commit()
+    await claim_about(db, s["id"], "Ciclo de estiramiento-acortamiento", "Almacena energia.")
+
+    mod = (await auth_client.get(f"/api/modules/{m['id']}/knowledge")).json()
+    # UNA afirmacion en el modulo, aunque las dos lecciones lean ese mismo fragmento:
+    # se cuentan afirmaciones distintas, no una suma por leccion
+    assert mod["claims"] == 1 and len(mod["concepts"]) == 1
+    assert sorted(mod["concepts"][0]["lessons"]) == sorted([l1["id"], l2["id"]])
+    por_leccion = {x["id"]: x for x in mod["lessons"]}
+    assert por_leccion[l1["id"]]["claims"] == 1 and por_leccion[l2["id"]]["claims"] == 1
+    # y el material del que salen los capitulos esta en la lista, para poder extraerlo
+    assert mod["materials"]["total"] == 1
+    assert mod["materials"]["items"][0]["title"] == s["title"]
+
+    one = (await auth_client.get(f"/api/lessons/{l1['id']}/knowledge")).json()
+    assert one["claims"] == 1 and one["materials"]["total"] == 1
+
+    # y el disparo en bloque lo encola, que antes no encontraba nada
+    out = (await auth_client.post(f"/api/modules/{m['id']}/knowledge-extraction")).json()
+    assert len(out["started"]) == 1

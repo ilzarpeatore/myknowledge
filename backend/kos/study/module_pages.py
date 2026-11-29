@@ -26,7 +26,6 @@ from kos.knowledge.pages import (
     MAX_PROPOSALS,
     OUTPUT_TOKENS,
     PROMPT_OVERHEAD_CHARS,
-    TASK,
     PageError,
     renumber,
 )
@@ -48,6 +47,10 @@ from kos.models import (
 )
 
 PAGE_KIND = "module.page"
+# Its own route, not `synthesize`: that one is Haiku with effort "high", and on a
+# module (16,800 input tokens of concept sheets) the thinking ate the whole 16,000
+# output budget and came back with stop_reason=max_tokens and no page at all.
+TASK = "module_page"
 # A page out of two claims would say less than the list of concepts it came from.
 MIN_CLAIMS = 5
 # Sheets are per concept; past this the page stops being about the module.
@@ -74,13 +77,23 @@ __all__ = [
 
 
 async def source_ids(db: AsyncSession, module_id: uuid.UUID) -> list[uuid.UUID]:
-    """The sources of every lesson of the module, once each."""
+    """The sources of every lesson of the module, once each: those attached to a
+    lesson, and the document a lesson built from a chapter reads a piece of."""
+    from kos.study import lessons as ls
+
     rows = await db.scalars(
         select(CourseMaterial.source_id)
         .join(Lesson, Lesson.id == CourseMaterial.lesson_id)
         .where(Lesson.module_id == module_id)
     )
-    return list(dict.fromkeys(rows.all()))
+    out = list(dict.fromkeys(rows.all()))
+    lessons = (await db.scalars(select(Lesson).where(Lesson.module_id == module_id))).all()
+    for lsn in lessons:
+        for part in await ls.parts_of(db, lsn.id):
+            version = await db.get(SourceVersion, part.source_version_id)
+            if version is not None and version.source_id not in out:
+                out.append(version.source_id)
+    return out
 
 
 async def live_claim_ids(db: AsyncSession, module_id: uuid.UUID) -> list[str]:

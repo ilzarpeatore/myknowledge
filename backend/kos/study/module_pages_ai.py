@@ -16,7 +16,6 @@ from sqlalchemy import select
 from kos.ai import query as aq
 from kos.ai import service as ai
 from kos.jobs.worker import JobContext, PermanentJobError, handler
-from kos.knowledge import pages
 from kos.knowledge.pages_ai import PageOut, assemble
 from kos.models import AIRun, CourseModule
 from kos.study import module_pages as mp
@@ -46,7 +45,7 @@ async def write_module_page(ctx_job: JobContext) -> dict[str, Any]:
         try:
             result: PageOut = await ai.run_structured(
                 db,
-                task=pages.TASK,
+                task=mp.TASK,
                 job_id=ctx_job.job_id,
                 prompt_key="module_page",
                 schema=PageOut,

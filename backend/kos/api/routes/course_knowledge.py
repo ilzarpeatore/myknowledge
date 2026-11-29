@@ -20,7 +20,6 @@ from kos.knowledge.pages import BODY_MAX, MAX_PROPOSALS
 from kos.models import (
     AuditLog,
     Course,
-    CourseMaterial,
     CourseModule,
     KnowledgeExtraction,
     Lesson,
@@ -80,27 +79,15 @@ async def _resolve(db, scope: Scope, ident: uuid.UUID):
 
 async def _knowledge(db, scope: Scope, ident: uuid.UUID, estimate: bool) -> dict[str, Any]:
     title, course, lessons, where = await _resolve(db, scope, ident)
-    q = kv.concepts_query()
-    if "lesson_id" in where:
-        q = q.where(CourseMaterial.lesson_id == where["lesson_id"])
-    elif "module_id" in where:
-        q = q.join(Lesson, Lesson.id == CourseMaterial.lesson_id).where(
-            Lesson.module_id == where["module_id"]
-        )
-    else:
-        q = q.where(CourseMaterial.course_id == where["course_id"])
-    rows = (await db.execute(q)).all()
-    concepts = kv.merge_concepts(rows)
+    # By fragment in the three scopes, so a lesson built from a chapter of a
+    # course-wide document counts, and a claim read by two lessons counts once.
+    fragments = await kv.lesson_fragments(db, lessons, where.get("course_id"))
+    concepts, split = await kv.concepts_in(db, fragments)
+    per_lesson = {
+        str(lsn.id): split.get(str(lsn.id), {"concepts": 0, "claims": 0}) for lsn in lessons
+    }
 
-    # The same split the lists need: the whole scope, and each lesson on its own.
-    per_lesson = {str(lsn.id): {"concepts": 0, "claims": 0} for lsn in lessons}
-    for _cid, lesson_id, _eid, _slug, _name, claims in rows:
-        entry = per_lesson.get(str(lesson_id)) if lesson_id else None
-        if entry is not None:
-            entry["concepts"] += 1
-            entry["claims"] += claims
-
-    pairs = await kv.materials_of(db, **where)
+    pairs = await kv.materials_of(db, lessons=lessons, **where)
     return {
         "scope": scope,
         "id": str(ident),
@@ -142,8 +129,8 @@ async def course_knowledge(
 
 
 async def _start(db, scope: Scope, ident: uuid.UUID) -> dict[str, Any]:
-    _title, _course, _lessons, where = await _resolve(db, scope, ident)
-    pairs = await kv.materials_of(db, **where)
+    _title, _course, lessons, where = await _resolve(db, scope, ident)
+    pairs = await kv.materials_of(db, lessons=lessons, **where)
     started: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     seen: set[uuid.UUID] = set()
