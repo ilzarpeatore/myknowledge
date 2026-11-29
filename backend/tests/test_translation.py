@@ -16,6 +16,7 @@ from kos.media import translate as tr
 from kos.models import SegmentTranslation, SourceSegment, SourceVersion
 
 from .test_knowledge import run_jobs
+from .test_study import docs_in
 
 VTT = """WEBVTT
 
@@ -39,8 +40,9 @@ class Model:
 
     async def complete_structured(self, **kw):
         self.calls.append(kw)
-        doc = next(d for d in kw.get("documents", []) if getattr(d, "ref", None) == "t1")
-        ns = [int(line.split(".", 1)[0]) for line in doc.text.splitlines() if line.strip()]
+        # el proveedor recibe `user_content`, no los Document: docs_in lo desenvuelve
+        body = docs_in(kw)["t1"]
+        ns = [int(line.split(".", 1)[0]) for line in body.splitlines() if line.strip()]
         if self.skip_last:
             ns = ns[:-1]
         parsed = tr.TranslationOut(
@@ -126,8 +128,11 @@ async def test_a_line_the_model_leaves_out_keeps_the_original(auth_client, db, m
     assert spanish[0]["text"] == "linea 1 en espanol"
     # la que el modelo no devolvió se queda como estaba, no vacía
     assert "RIR" in spanish[-1]["text"]
-    stored = await db.scalar(select(SegmentTranslation).where(SegmentTranslation.language == "es"))
-    assert stored is not None and len(stored.lines) == 3
+    # guardadas las tres líneas, repartidas como esté repartido el VTT en fragmentos
+    rows = (
+        await db.scalars(select(SegmentTranslation).where(SegmentTranslation.language == "es"))
+    ).all()
+    assert rows and sum(len(r.lines) for r in rows) == 3
 
 
 async def test_an_unknown_language_is_refused(auth_client, db):
