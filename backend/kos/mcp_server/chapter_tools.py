@@ -69,7 +69,10 @@ def register(mcp, sm, require, actor) -> None:
                         "id": str(r.id),
                         "parent_id": str(r.parent_id) if r.parent_id else None,
                         "title": r.title,
-                        "pages": [r.page_start, r.page_end],
+                        # pages for a document, milliseconds for a recorded class
+                        "pages": [r.page_start, r.page_end] if r.page_start else None,
+                        "time_ms": [r.t_start_ms, r.t_end_ms] if r.t_start_ms is not None else None,
+                        "span": chs.span(r),
                         "content": r.is_content,
                         "summaries": sorted(levels.get(r.id, set())),
                         "progress": progress.get(r.id),
@@ -101,10 +104,15 @@ def register(mcp, sm, require, actor) -> None:
                 "id": str(ch.id),
                 "title": ch.title,
                 "source": {"id": str(source.id), "title": source.title},
-                "pages": [ch.page_start, ch.page_end],
+                "pages": [ch.page_start, ch.page_end] if ch.page_start else None,
+                "time_ms": ([ch.t_start_ms, ch.t_end_ms] if ch.t_start_ms is not None else None),
+                "span": chs.span(ch),
                 "summaries_available": sorted(current),
                 "generating": sorted(await sums.in_flight(db, ch.id)),
-                "fragments": [{"id": str(s.id), "page": s.loc_page_start} for s in page],
+                "fragments": [
+                    {"id": str(s.id), "page": s.loc_page_start, "t_ms": s.loc_t_start_ms}
+                    for s in page
+                ],
                 "fragments_total": len(segs),
                 "concepts": [c["name"] for c in await study.concepts_of(db, ch)][:20],
             }

@@ -432,9 +432,11 @@ class PdfAnnotation(Base):
 
 
 class SourceChapter(Base):
-    """A chapter or a point inside one (``parent_id``) of a book or long document, by
-    page range of a version. Detected from the PDF bookmarks, the printed index or the
-    headings, and editable by hand; ``is_content`` is False for the cover, the rights
+    """A chapter or a point inside one (``parent_id``) of a book, a long document or a
+    recorded class. The stretch it covers is a range of **pages** (a document) or of
+    **milliseconds** (a video, an audio): a row carries one of the two, never both.
+    Detected from the PDF bookmarks, the printed index, the headings, or the
+    transcript; editable by hand. ``is_content`` is False for the cover, the rights
     page, the index or the bibliography."""
 
     __tablename__ = "source_chapters"
@@ -452,10 +454,12 @@ class SourceChapter(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)  # reading order
     level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # 1 chapter, 2 point
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    page_start: Mapped[int] = mapped_column(Integer, nullable=False)
-    page_end: Mapped[int] = mapped_column(Integer, nullable=False)  # inclusive
+    page_start: Mapped[int | None] = mapped_column(Integer)
+    page_end: Mapped[int | None] = mapped_column(Integer)  # inclusive
+    t_start_ms: Mapped[int | None] = mapped_column(BigInteger)
+    t_end_ms: Mapped[int | None] = mapped_column(BigInteger)  # exclusive
     is_content: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    # bookmarks | index | headings | manual
+    # bookmarks | index | headings | timeline | manual
     origin: Mapped[str] = mapped_column(String(12), nullable=False)
     edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = created_at_col()

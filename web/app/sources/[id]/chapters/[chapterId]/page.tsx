@@ -5,24 +5,34 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { api, ApiError } from "@/lib/api";
-import { LEVELS, PROGRESS, money, type ChapterDetail, type Cite, type Level, type Progress, type Summary } from "@/lib/chapters";
+import { LEVELS, PROGRESS, clock, money, type ChapterDetail, type Cite, type Level, type Progress, type Summary } from "@/lib/chapters";
 import { sourceHref } from "@/lib/knowledge";
 import { useMe } from "@/lib/useMe";
 
-function Pages({ cites, href }: { cites: Cite[]; href: (page: number | null) => string }) {
+type Href = (at: { page?: number | null; t_ms?: number | null }) => string;
+
+/** Where a point comes from: the page of a document, or the minute of a recording.
+ *  Either way it opens the original at that exact spot. */
+function Pages({ cites, href }: { cites: Cite[]; href: Href }) {
   if (!cites.length) return <span className="error" style={{ fontSize: "0.75rem" }} title="La IA no dio una cita que se encontrara literalmente en el texto: compruébalo."> sin cita</span>;
   const pages = [...new Set(cites.map((c) => c.page).filter((p): p is number => p != null))].sort((a, b) => a - b);
+  const times = pages.length ? [] : [...new Set(cites.map((c) => c.t_ms).filter((t): t is number => t != null))].sort((a, b) => a - b);
+  const quotes = (match: (c: Cite) => boolean) => cites.filter(match).map((c) => `«${c.quote}»`).join("\n");
   return (
     <span style={{ fontSize: "0.8rem" }}>
       {" "}{pages.map((p, i) => (
-        <span key={p}>{i ? ", " : ""}<a href={href(p)} target="_blank" rel="noreferrer"
-          title={cites.filter((c) => c.page === p).map((c) => `«${c.quote}»`).join("\n")}>p. {p}</a></span>
+        <span key={p}>{i ? ", " : ""}<a href={href({ page: p })} target="_blank" rel="noreferrer"
+          title={quotes((c) => c.page === p)}>p. {p}</a></span>
+      ))}
+      {times.map((t, i) => (
+        <span key={t}>{i ? ", " : ""}<a href={href({ t_ms: t })} target="_blank" rel="noreferrer"
+          title={quotes((c) => c.t_ms === t)}>{clock(t)}</a></span>
       ))}
     </span>
   );
 }
 
-function SummaryView({ s, href }: { s: Summary; href: (page: number | null) => string }) {
+function SummaryView({ s, href }: { s: Summary; href: Href }) {
   const c = s.content;
   return (
     <div>
@@ -69,7 +79,7 @@ export default function ChapterPage() {
   useEffect(() => { setOld(null); }, [level, chapterId]);
 
   if (!d) return <main><Header user={user} /><p className={msg ? "error" : "muted"}>{msg?.text ?? "Cargando…"}</p></main>;
-  const href = (page: number | null) => sourceHref({ source_id: d.source.id, version_id: d.version.id, mime: d.version.mime, page });
+  const href: Href = (at) => sourceHref({ source_id: d.source.id, version_id: d.version.id, mime: d.version.mime, page: at.page ?? null, t_ms: at.t_ms ?? null });
   const cur = d.current[level];
   const shown = old ?? cur;
   const est = d.estimates[level];
@@ -114,7 +124,9 @@ export default function ChapterPage() {
       <p className="muted"><Link href={`/sources/${id}`}>← {d.source.title}</Link></p>
       <h1 style={{ marginBottom: 4 }}>{d.title}</h1>
       <p className="muted" style={{ marginTop: 0 }}>
-        Páginas {d.page_start}–{d.page_end} ({d.pages}) · <a href={href(d.page_start)} target="_blank" rel="noreferrer">abrir en el PDF</a>
+        {d.t_start_ms != null
+          ? <>De {clock(d.t_start_ms)} a {clock(d.t_end_ms ?? 0)} · <a href={href({ t_ms: d.t_start_ms })} target="_blank" rel="noreferrer">verlo desde aquí</a></>
+          : <>Páginas {d.page_start}–{d.page_end} ({d.pages}) · <a href={href({ page: d.page_start })} target="_blank" rel="noreferrer">abrir en el PDF</a></>}
       </p>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <span>{d.prev && <Link href={`/sources/${id}/chapters/${d.prev.id}`}>← {d.prev.title}</Link>}</span>

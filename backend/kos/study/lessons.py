@@ -90,9 +90,17 @@ def part_kind(mime: str) -> str:
 
 
 def _part(v: SourceVersion, ch: SourceChapter | None) -> dict[str, Any]:
-    """A chapter's pages, or (no chapter) the whole material."""
+    """A chapter's stretch, or (no chapter) the whole material."""
     if ch is None:
         return {"source_version_id": v.id, "kind": part_kind(v.mime)}
+    if ch.t_start_ms is not None:  # a part of a recorded class
+        return {
+            "source_version_id": v.id,
+            "kind": part_kind(v.mime),
+            "chapter_id": ch.id,
+            "t_start_ms": ch.t_start_ms,
+            "t_end_ms": ch.t_end_ms,
+        }
     return {
         "source_version_id": v.id,
         "kind": "slides",
@@ -137,6 +145,17 @@ async def plan(db: AsyncSession, course_id: uuid.UUID) -> list[dict[str, Any]]:
         if not tops:
             whole = {"title": s.title, "part": _part(v, None)}
             modules.append({"title": s.title, "lessons": [whole]})
+            continue
+        if chs.is_recording(v.mime):
+            # The parts of a class are its lessons, in order. None of the page
+            # heuristics below (slides, intro pages, splitting a long chapter) mean
+            # anything on a timeline.
+            modules.append(
+                {
+                    "title": s.title,
+                    "lessons": [{"title": t.title, "part": _part(v, t)} for t in tops],
+                }
+            )
             continue
         by_page = await _tokens_by_page(db, v)
         pages = max(1, len(by_page))
@@ -183,6 +202,17 @@ def _chapter_lessons(
     return lessons
 
 
+def _describe(part: dict[str, Any]) -> str | None:
+    """How the lesson says which stretch it covers."""
+    if "page_start" in part:
+        return f"p. {part['page_start']}–{part['page_end']}"
+    if "t_start_ms" in part:
+        from kos.library.locate import clock
+
+        return f"{clock(part['t_start_ms'])}–{clock(part['t_end_ms'])}"
+    return None
+
+
 async def build(db: AsyncSession, course_id: uuid.UUID, replace: bool = False) -> dict[str, int]:
     course = await db.get(Course, course_id)
     if course is None:
@@ -208,7 +238,7 @@ async def build(db: AsyncSession, course_id: uuid.UUID, replace: bool = False) -
                 module_id=mod.id,
                 position=lpos,
                 title=les["title"][:300],
-                description=f"p. {p['page_start']}–{p['page_end']}" if "page_start" in p else None,
+                description=_describe(p),
             )
             db.add(lesson)
             db.add(LessonPart(lesson_id=lesson.id, position=0, **p))
