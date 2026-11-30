@@ -219,3 +219,30 @@ async def test_agents_read_lessons_over_mcp(auth_client, course, db, monkeypatch
             assert first["reading"] and first["module"] == "PRUEBA anatomia"
             got = data(await c.call_tool("get_lesson", {"lesson_id": lid}))
             assert got["reading"].startswith("# Capitulo I. Generalidades")
+
+
+async def test_a_lesson_reads_the_material_that_hangs_from_it(auth_client, course):
+    """A course whose files hang from the lesson (`course_materials`) and that has no
+    `lesson_parts` row: that is what an imported course looked like, and the reading
+    said there was no text while the transcript sat in the database."""
+    cid = course["id"]
+    m = (await auth_client.post(f"/api/courses/{cid}/modules", json={"title": "Clases"})).json()
+    les = (
+        await auth_client.post(f"/api/modules/{m['id']}/lessons", json={"title": "Clase 1"})
+    ).json()
+    # nothing attached yet: it says so, instead of "no text in this material"
+    study = (await auth_client.get(f"/api/lessons/{les['id']}/study")).json()
+    assert study["estimate"]["tokens"] == 0
+    assert study["estimate"]["no_text"] == "sin material"
+    assert study["parts"] == []
+
+    r = await auth_client.post(
+        f"/api/courses/{cid}/materials",
+        json={"source_id": course["other"]["id"], "lesson_id": les["id"]},
+    )
+    assert r.status_code == 201, r.text
+    study = (await auth_client.get(f"/api/lessons/{les['id']}/study")).json()
+    assert study["estimate"]["tokens"] > 0
+    assert study["estimate"]["no_text"] is None
+    # and its header links to the file, with no part to read it from
+    assert [p["source"]["id"] for p in study["parts"]] == [course["other"]["id"]]

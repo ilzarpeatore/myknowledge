@@ -110,6 +110,10 @@ async def test_the_browser_flow_plans_uploads_and_builds_the_course(auth_client)
     assert r.status_code == 201, r.text
     out = r.json()
     assert (out["modules"], out["lessons"], out["materials_linked"]) == (2, 3, 3)
+    # Each lesson knows which stretch of material it covers. Without it the lesson had
+    # its file in `course_materials` and nothing in `lesson_parts`, and every lesson of
+    # an imported course answered «No hay texto en este material».
+    assert out["lesson_parts"] == 3
     course = (await auth_client.get(f"/api/courses/{out['course_id']}")).json()
     assert course["title"] == "Curso"
     assert [m["title"] for m in course["modules"]] == ["Fundamentos", "Programación"]
@@ -119,6 +123,18 @@ async def test_the_browser_flow_plans_uploads_and_builds_the_course(auth_client)
     src = (await auth_client.get(f"/api/sources/{sources[paths[0][0]]}")).json()
     assert [a["name"] for a in src["authors"]] == ["Ibon Suberbiola"]
     assert "cursos" in src["sections"]
+    # and the reading can actually be prepared: text, no reason not to, and a header
+    # that links back to the file it is made of
+    await run_jobs()
+    study = (await auth_client.get(f"/api/lessons/{first['id']}/study")).json()
+    assert study["estimate"]["tokens"] > 0
+    assert study["estimate"]["no_text"] is None
+    assert [p["source"]["title"] for p in study["parts"]] == ["Introducción"]
+    # the file says which lesson uses it, not only which course
+    rel = (await auth_client.get(f"/api/sources/{sources[paths[0][0]]}/related")).json()
+    assert [(c["title"], c["lesson"]["title"]) for c in rel["courses"]] == [
+        ("Curso", "Introducción")
+    ]
 
 
 def zip_of(entries: dict[str, bytes]) -> bytes:

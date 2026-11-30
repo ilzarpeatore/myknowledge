@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kos.models import (
@@ -39,8 +40,11 @@ from kos.models import (
     CourseMaterial,
     CourseModule,
     Lesson,
+    LessonPart,
     Source,
+    SourceVersion,
 )
+from kos.study.lessons import part_kind
 
 MAX_FILES = 2000
 DOCUMENTS = {".pdf", ".docx", ".pptx", ".epub", ".md", ".markdown", ".txt"}
@@ -326,15 +330,17 @@ async def build(
     await db.flush()
     linked = missing = lessons_n = 0
     seen: set[tuple[uuid.UUID | None, uuid.UUID]] = set()
+    to_part: list[tuple[uuid.UUID, int, uuid.UUID]] = []
 
-    def link(lesson_id: uuid.UUID | None, f: dict[str, Any]) -> None:
+    def link(lesson_id: uuid.UUID | None, f: dict[str, Any]) -> uuid.UUID | None:
+        """Associates the file with the lesson, and says which source it was."""
         nonlocal linked, missing
         sid = sources.get(f.get("path", ""))
         if sid is None:
             missing += 1
-            return
+            return None
         if (lesson_id, sid) in seen:
-            return
+            return None
         seen.add((lesson_id, sid))
         db.add(
             CourseMaterial(
@@ -345,6 +351,7 @@ async def build(
             )
         )
         linked += 1
+        return sid
 
     for f in plan_data.get("materials") or []:
         link(None, f)
@@ -361,8 +368,34 @@ async def build(
             db.add(lesson)
             await db.flush()
             lessons_n += 1
-            for f in les.get("files") or []:
-                link(lesson.id, f)
+            for fi, f in enumerate(les.get("files") or []):
+                sid = link(lesson.id, f)
+                if sid is not None:
+                    to_part.append((lesson.id, fi, sid))
+    await db.flush()
+    # The stretch of material each lesson covers. Without it the lesson knows its file
+    # (``course_materials``) but not what to read: the comprehension reading and the
+    # grading of «Explícalo con tus palabras» both ask for its parts, and a whole
+    # imported course answered "no text in this material".
+    parts_n = 0
+    for lesson_id, pos, sid in to_part:
+        v = await db.scalar(
+            select(SourceVersion)
+            .where(SourceVersion.source_id == sid)
+            .order_by(SourceVersion.created_at.desc())
+            .limit(1)
+        )
+        if v is None:  # the upload failed: there is nothing to read yet
+            continue
+        db.add(
+            LessonPart(
+                lesson_id=lesson_id,
+                position=pos,
+                source_version_id=v.id,
+                kind=part_kind(v.mime),
+            )
+        )
+        parts_n += 1
     await db.flush()
     from kos.library import sections
 
@@ -384,6 +417,7 @@ async def build(
                 "modules": len(plan_data.get("modules") or []),
                 "lessons": lessons_n,
                 "materials": linked,
+                "parts": parts_n,
                 "missing": missing,
             },
         )
@@ -395,5 +429,6 @@ async def build(
         "modules": len(plan_data.get("modules") or []),
         "lessons": lessons_n,
         "materials_linked": linked,
+        "lesson_parts": parts_n,
         "files_missing": missing,
     }

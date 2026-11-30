@@ -103,8 +103,25 @@ async def study(lesson_id: uuid.UUID, db: DbDep, _: UserDep):
                 "chapter_id": str(p.chapter_id) if p.chapter_id else None,
                 "page_start": p.page_start,
                 "page_end": p.page_end,
+                "t_start_ms": p.t_start_ms,
+                "t_end_ms": p.t_end_ms,
             }
         )
+    if not parts:  # a course imported from a folder: the file hangs from the lesson
+        for v in await ls.material_versions_of(db, lesson.id):
+            s = await db.get(Source, v.source_id)
+            parts.append(
+                {
+                    "kind": s.kind,
+                    "source": {"id": str(s.id), "title": s.title},
+                    "version": {"id": str(v.id), "mime": v.mime},
+                    "chapter_id": None,
+                    "page_start": None,
+                    "page_end": None,
+                    "t_start_ms": None,
+                    "t_end_ms": None,
+                }
+            )
     reading = await la.current_reading(db, lesson.id)
     progress = await db.get(LessonProgress, lesson.id)
     explanations = (

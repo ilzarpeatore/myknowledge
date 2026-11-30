@@ -1,11 +1,16 @@
 """A course built from its materials: modules and lessons that cover stretches of the
-material (the chapters of its documents, later the time ranges of its videos).
+material (the chapters of its documents, and the time ranges of its videos).
 
 - One document: its chapters are the modules and their points the lessons (a chapter
   without points is one lesson).
-- Several documents: one module per document, one lesson per chapter.
-- A document without chapters: one lesson for the whole of it.
+- Several materials: one module per material, one lesson per chapter.
+- A material without chapters (and that is every video until it has chapters by time):
+  one lesson for the whole of it.
 Pages that are not content (cover, index, bibliography) never become lessons.
+
+Whichever way a lesson was built, ``segments_for()`` is what answers "which text is
+this lesson made of" — a course imported from a folder records its file as a material
+and that counts the same as a part.
 """
 
 import uuid
@@ -36,7 +41,14 @@ class LessonError(Exception):
 
 
 async def _documents(db: AsyncSession, course_id: uuid.UUID) -> list[tuple[Source, SourceVersion]]:
-    """The course's document materials (latest version each), by title."""
+    """The course's materials with text (latest version each), by title.
+
+    A recorded class counts too. It has no pages, so it has no chapters either and
+    falls into the "a material without chapters is one lesson" case — which is the
+    right answer for the 5-to-20-minute videos a course is usually made of. Splitting
+    a long one into points needs chapters by time range (``library.chapters``); until
+    a video has them, the whole of it is the lesson.
+    """
     out = []
     rows = (
         await db.execute(
@@ -53,15 +65,34 @@ async def _documents(db: AsyncSession, course_id: uuid.UUID) -> list[tuple[Sourc
             .order_by(SourceVersion.created_at.desc())
             .limit(1)
         )
-        if v is not None and not v.mime.startswith(("audio/", "video/", "text/vtt")):
+        if v is None:
+            continue
+        has_text = await db.scalar(
+            select(func.count())
+            .select_from(SourceSegment)
+            .where(SourceSegment.source_version_id == v.id)
+        )
+        if has_text:
             out.append((s, v))
     return out
 
 
+def part_kind(mime: str) -> str:
+    """What a lesson part made of a whole file is, for the record (nothing branches on
+    it: the reader always goes by the version's mime)."""
+    if mime.startswith("video/"):
+        return "video"
+    if mime.startswith("audio/"):
+        return "audio"
+    if mime in ("text/vtt", "application/x-subrip"):
+        return "transcript"
+    return "document"
+
+
 def _part(v: SourceVersion, ch: SourceChapter | None) -> dict[str, Any]:
-    """A chapter's pages, or (no chapter) the whole document."""
+    """A chapter's pages, or (no chapter) the whole material."""
     if ch is None:
-        return {"source_version_id": v.id, "kind": "document"}
+        return {"source_version_id": v.id, "kind": part_kind(v.mime)}
     return {
         "source_version_id": v.id,
         "kind": "slides",
@@ -216,5 +247,61 @@ async def segments_of(db: AsyncSession, parts: list[LessonPart]) -> list[SourceS
                 SourceSegment.loc_page_start >= p.page_start,
                 SourceSegment.loc_page_start <= (p.page_end or p.page_start),
             )
+        if p.t_start_ms is not None:  # a stretch of a video or of an audio
+            stmt = stmt.where(
+                SourceSegment.loc_t_start_ms >= p.t_start_ms,
+                SourceSegment.loc_t_start_ms < (p.t_end_ms or p.t_start_ms + 1),
+            )
         out += (await db.scalars(stmt.order_by(SourceSegment.ordinal))).all()
+    return out
+
+
+async def material_versions_of(db: AsyncSession, lesson_id: uuid.UUID) -> list[SourceVersion]:
+    """The latest version of every source hanging from the lesson, by title."""
+    rows = (
+        await db.execute(
+            select(Source)
+            .join(CourseMaterial, CourseMaterial.source_id == Source.id)
+            .where(CourseMaterial.lesson_id == lesson_id)
+            .distinct()
+        )
+    ).scalars()
+    out = []
+    for s in sorted(rows, key=lambda x: x.title.lower()):
+        v = await db.scalar(
+            select(SourceVersion)
+            .where(SourceVersion.source_id == s.id)
+            .order_by(SourceVersion.created_at.desc())
+            .limit(1)
+        )
+        if v is not None:
+            out.append(v)
+    return out
+
+
+async def segments_for(db: AsyncSession, lesson_id: uuid.UUID) -> list[SourceSegment]:
+    """The text of a lesson, whichever way its course was built.
+
+    A course built from the chapters of a document records the stretch each lesson
+    covers in ``lesson_parts``. A course imported from a folder hangs the file from
+    the lesson in ``course_materials`` instead — and wrote no part at all until this
+    was fixed, so the courses imported before it still have none. Asking only about
+    the parts told the owner of a lesson with its video attached, its transcript read
+    and its knowledge extracted, that there was "no text in this material".
+
+    ``knowledge_view.lesson_fragments()`` already looks at both; this is the same
+    answer for the one place that reads the material to write about it.
+    """
+    parts = await parts_of(db, lesson_id)
+    if parts:
+        return await segments_of(db, parts)
+    out: list[SourceSegment] = []
+    for v in await material_versions_of(db, lesson_id):
+        out += (
+            await db.scalars(
+                select(SourceSegment)
+                .where(SourceSegment.source_version_id == v.id)
+                .order_by(SourceSegment.ordinal)
+            )
+        ).all()
     return out
