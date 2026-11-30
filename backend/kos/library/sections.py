@@ -23,8 +23,10 @@ from kos.models import (
     ClaimEntity,
     Course,
     CourseMaterial,
+    CourseModule,
     Entity,
     Evidence,
+    Lesson,
     LibrarySection,
     Source,
     SourceKind,
@@ -257,10 +259,15 @@ async def related(db: AsyncSession, source: Source, limit: int = 30) -> dict[str
                 ),
             }
         )
+    # The course, and the lesson inside it when the material hangs from one: going from
+    # the document to the course and then hunting for it among 98 lessons is no link.
     courses = (
         await db.execute(
-            select(Course.id, Course.title)
-            .join(CourseMaterial, CourseMaterial.course_id == Course.id)
+            select(Course.id, Course.title, Lesson.id, Lesson.title, CourseModule.title)
+            .select_from(CourseMaterial)
+            .join(Course, Course.id == CourseMaterial.course_id)
+            .outerjoin(Lesson, Lesson.id == CourseMaterial.lesson_id)
+            .outerjoin(CourseModule, CourseModule.id == Lesson.module_id)
             .where(CourseMaterial.source_id == source.id)
             .distinct()
         )
@@ -268,7 +275,14 @@ async def related(db: AsyncSession, source: Source, limit: int = 30) -> dict[str
     return {
         "concepts": concepts,
         "related": items,
-        "courses": [{"id": str(i), "title": t} for i, t in courses],
+        "courses": [
+            {
+                "id": str(cid),
+                "title": ctitle,
+                "lesson": ({"id": str(lid), "title": ltitle, "module": mtitle} if lid else None),
+            }
+            for cid, ctitle, lid, ltitle, mtitle in courses
+        ],
     }
 
 

@@ -40,6 +40,7 @@ from kos.models import (
     LessonExplanation,
     LessonProgress,
     LessonReading,
+    Source,
     SourceSegment,
     SourceVersion,
 )
@@ -99,8 +100,28 @@ async def lesson_context(db: AsyncSession, lesson: Lesson) -> tuple[Course, Cour
     return await db.get(Course, module.course_id), module
 
 
+async def no_text_reason(db: AsyncSession, lesson_id: uuid.UUID) -> str | None:
+    """Why a lesson has no text to read, or ``None`` when it has some.
+
+    Three very different situations used to share one message ("no text in this
+    material"): the lesson has nothing attached, the file is still being read or
+    transcribed, or it was read and really holds no text. Saying which one costs one
+    query and saves an afternoon.
+    """
+    versions = await ls.material_versions_of(db, lesson_id)
+    parts = await ls.parts_of(db, lesson_id)
+    if not versions and not parts:
+        return "sin material"
+    sources = [await db.get(Source, v.source_id) for v in versions]
+    if any(x is not None and x.status in ("uploaded", "processing") for x in sources):
+        return "procesando"
+    if any(x is not None and x.status == "failed" for x in sources):
+        return "fallo al leer"
+    return "sin texto"
+
+
 async def estimate(db: AsyncSession, lesson: Lesson) -> dict[str, Any]:
-    segs = await ls.segments_of(db, await ls.parts_of(db, lesson.id))
+    segs = await ls.segments_for(db, lesson.id)
     tokens = sum(s.token_count for s in segs)
     words = target_words(tokens)
     route = await db.get(AITaskRoute, TASK)
@@ -123,6 +144,7 @@ async def estimate(db: AsyncSession, lesson: Lesson) -> dict[str, Any]:
         "model": model.name if model else None,
         "usd": round(usd, 4) if usd is not None else None,
         "too_long": sum(len(s.text) for s in segs) > ls.MAX_LESSON_CHARS,
+        "no_text": None if tokens else await no_text_reason(db, lesson.id),
     }
 
 
@@ -365,10 +387,11 @@ async def generate_reading(ctx: JobContext) -> dict[str, Any]:
         if lesson is None:
             raise PermanentJobError("lección no encontrada")
         course, module = await lesson_context(db, lesson)
-        parts = await ls.parts_of(db, lesson.id)
-        segs = await ls.segments_of(db, parts)
+        segs = await ls.segments_for(db, lesson.id)
         if not segs:
-            raise PermanentJobError("la lección no tiene material con texto")
+            raise PermanentJobError(
+                f"la lección no tiene material con texto ({await no_text_reason(db, lesson.id)})"
+            )
         if sum(len(s.text) for s in segs) > ls.MAX_LESSON_CHARS:
             raise PermanentJobError("la lección es demasiado larga: divídela en dos")
         frags: dict[str, dict[str, Any]] = {}
@@ -448,7 +471,7 @@ async def grade_explanation(ctx: JobContext) -> dict[str, Any]:
         if ex is None:
             raise PermanentJobError("explicación no encontrada")
         lesson = await db.get(Lesson, ex.lesson_id)
-        segs = await ls.segments_of(db, await ls.parts_of(db, lesson.id))
+        segs = await ls.segments_for(db, lesson.id)
         docs, size = [], 0
         reading = await current_reading(db, lesson.id)
         if reading is not None:

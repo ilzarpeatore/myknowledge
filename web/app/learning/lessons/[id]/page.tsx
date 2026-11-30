@@ -7,7 +7,7 @@ import { Header } from "@/components/Header";
 import { api, ApiError } from "@/lib/api";
 import { ScopeKnowledge } from "@/components/ScopeKnowledge";
 import { money } from "@/lib/chapters";
-import { sourceHref } from "@/lib/knowledge";
+import { clock, sourceHref } from "@/lib/knowledge";
 import { useMe } from "@/lib/useMe";
 
 type Cite = { fragment_id: string; page: number | null; quote: string; source_id: string; source_title: string; version_id: string; mime: string; own: boolean };
@@ -24,13 +24,22 @@ type Feedback = { score: number; understood: string[]; missing: string[]; miscon
 type Study = {
   id: string; title: string;
   course: { id: string; title: string }; module: { id: string; title: string };
-  parts: { kind: string; source: { id: string; title: string }; version: { id: string; mime: string }; page_start: number | null; page_end: number | null }[];
+  parts: { kind: string; source: { id: string; title: string }; version: { id: string; mime: string }; page_start: number | null; page_end: number | null; t_start_ms: number | null; t_end_ms: number | null }[];
   prev: { id: string; title: string } | null; next: { id: string; title: string } | null;
   reading: Reading | null;
-  estimate: { tokens: number; target_words: number; model: string | null; usd: number | null; too_long: boolean };
+  estimate: { tokens: number; target_words: number; model: string | null; usd: number | null; too_long: boolean; no_text: string | null };
   generating: string | null; failed: string | null;
   progress: { status: string; understanding: number | null };
   explanations: { id: string; text: string; status: string; score: number | null; feedback: Feedback | null; created_at: string }[];
+};
+
+/** Why there is nothing to read. One message for three very different situations used
+ *  to send its owner hunting through the database. */
+const NO_TEXT: Record<string, string> = {
+  "sin material": "Esta lección no tiene ningún archivo asociado: asócialo desde el curso, en «Editar estructura».",
+  "procesando": "Su material todavía se está leyendo o transcribiendo. Vuelve en un rato.",
+  "fallo al leer": "Su material no se pudo leer. Míralo en la Biblioteca: puedes volver a extraer el texto.",
+  "sin texto": "Su material no tiene texto que leer.",
 };
 
 const LAYER = {
@@ -88,8 +97,10 @@ export default function LessonPage() {
       <h1 style={{ marginBottom: 4 }}>{d.title}</h1>
       <p className="muted" style={{ marginTop: 0 }}>
         {d.parts.map((p, i) => (
-          <span key={i}>{i ? " · " : ""}<a href={sourceHref({ source_id: p.source.id, version_id: p.version.id, mime: p.version.mime, page: p.page_start })} target="_blank" rel="noreferrer">
-            {p.source.title}{p.page_start ? `, p. ${p.page_start}${p.page_end && p.page_end !== p.page_start ? `–${p.page_end}` : ""}` : ""}</a></span>
+          <span key={i}>{i ? " · " : ""}<a href={sourceHref({ source_id: p.source.id, version_id: p.version.id, mime: p.version.mime, page: p.page_start, t_ms: p.t_start_ms })} target="_blank" rel="noreferrer">
+            {p.source.title}{p.page_start ? `, p. ${p.page_start}${p.page_end && p.page_end !== p.page_start ? `–${p.page_end}` : ""}` : ""}
+            {p.t_start_ms != null ? `, ${clock(p.t_start_ms)}${p.t_end_ms != null ? `–${clock(p.t_end_ms)}` : ""}` : ""}</a>{" "}
+            <Link href={`/sources/${p.source.id}`} className="badge" style={{ fontSize: "0.72rem" }}>ficha</Link></span>
         ))}
         {d.progress.understanding != null && <> · comprensión {d.progress.understanding}/100{d.progress.status === "completed" ? " ✓" : ""}</>}
       </p>
@@ -120,7 +131,13 @@ export default function LessonPage() {
               <p style={{ marginTop: 0 }}>Esta lección aún no tiene lectura. Se prepara a partir de su material, ampliada con lo que dicen tus otras fuentes y una explicación de la IA, cada cosa marcada.</p>
               <button className="primary" disabled={d.estimate.tokens === 0 || d.estimate.too_long}
                 onClick={() => act(() => api(`/api/lessons/${id}/reading`, { method: "POST" }), "Preparando la lectura…")}>Preparar la lectura</button>{" "}
-              <span className="muted" style={{ fontSize: "0.85rem" }}>{d.estimate.tokens === 0 ? "No hay texto en este material." : `${money(d.estimate.usd)} · unas ${d.estimate.target_words} palabras`}</span>
+              <span className="muted" style={{ fontSize: "0.85rem" }}>
+                {d.estimate.tokens === 0
+                  ? (d.estimate.no_text && NO_TEXT[d.estimate.no_text]) ?? "No hay texto en este material."
+                  : d.estimate.too_long
+                    ? "El material es demasiado largo para una sola lectura: divide la lección en dos."
+                    : `${money(d.estimate.usd)} · unas ${d.estimate.target_words} palabras`}
+              </span>
               {d.failed && <p className="error">La última vez falló: {d.failed}</p>}
             </>
           )}

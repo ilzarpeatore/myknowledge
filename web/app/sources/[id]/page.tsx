@@ -37,7 +37,7 @@ const TYPE: Record<string, string> = {
 type Related = {
   concepts: { id: string; slug: string; name: string; claims: number }[];
   related: { id: string; title: string; kind: string; sections: string[]; shared_concepts: string[]; shared_count: number; link: { id: string; note: string | null; kind: string; status: string; origin: string } | null }[];
-  courses: { id: string; title: string }[];
+  courses: { id: string; title: string; lesson: { id: string; title: string; module: string | null } | null }[];
 };
 
 type SameWork = { reasons: string[]; sources: { id: string; title: string; created_at: string }[] };
@@ -227,7 +227,24 @@ export default function SourcePage() {
       </form>
 
 
-      {rel && rel.courses.length > 0 && (<><h2>Cursos que la usan</h2><div className="card">{rel.courses.map((c) => <div key={c.id}><Link href={`/learning/courses/${c.id}`}>{c.title}</Link></div>)}</div></>)}
+      {rel && rel.courses.length > 0 && (
+        <>
+          <h2>Cursos que la usan</h2>
+          <div className="card">
+            {rel.courses.map((c) => (
+              <div key={`${c.id}-${c.lesson?.id ?? ""}`}>
+                <Link href={`/learning/courses/${c.id}`}>{c.title}</Link>
+                {c.lesson && (
+                  <span className="muted">
+                    {c.lesson.module ? ` · ${c.lesson.module}` : ""} ·{" "}
+                    <Link href={`/learning/lessons/${c.lesson.id}`}>{c.lesson.title}</Link>
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <h2 id="gestion">Gestión</h2>
       {s.url?.startsWith("https://www.youtube.com/") && (
