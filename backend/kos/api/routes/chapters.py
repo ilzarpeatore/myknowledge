@@ -48,7 +48,10 @@ def _brief(ch: SourceChapter) -> dict:
         "title": ch.title,
         "page_start": ch.page_start,
         "page_end": ch.page_end,
-        "pages": ch.page_end - ch.page_start + 1,
+        "pages": (None if chs.timed(ch) else (ch.page_end or 0) - (ch.page_start or 0) + 1),
+        "t_start_ms": ch.t_start_ms,
+        "t_end_ms": ch.t_end_ms,
+        "span": chs.span(ch),
         "is_content": ch.is_content,
         "origin": ch.origin,
         "edited": ch.edited,
@@ -73,12 +76,18 @@ async def list_chapters(source_id: uuid.UUID, db: DbDep, _: UserDep):
     for cid, level in have:
         levels.setdefault(cid, set()).add(level)
     progress = await study.progress_of(db, [r.id for r in rows])
+    duration_ms = await chs.duration_ms(db, version.id) if chs.is_recording(version.mime) else 0
+    has_transcript = bool(duration_ms)
     return {
         "version_id": str(version.id),
         "mime": version.mime,
         "page_count": version.page_count,
         "detecting": await chs.detecting(db, version.id),
-        "can_detect": not version.mime.startswith(("audio/", "video/")),
+        # a document is divided by its pages, a recording by its transcript: it can
+        # only be divided once there is one
+        "can_detect": not chs.is_recording(version.mime) or has_transcript,
+        "timed": chs.is_recording(version.mime),
+        "duration_ms": duration_ms or None,
         "items": [
             {
                 **_brief(r),
@@ -109,9 +118,13 @@ async def detect(
 
 
 class ChapterIn(BaseModel):
+    """Pages (a document) or milliseconds (a recording): one of the two."""
+
     title: str = Field(min_length=1, max_length=500)
-    page_start: int = Field(ge=1)
-    page_end: int = Field(ge=1)
+    page_start: int | None = Field(default=None, ge=1)
+    page_end: int | None = Field(default=None, ge=1)
+    t_start_ms: int | None = Field(default=None, ge=0)
+    t_end_ms: int | None = Field(default=None, ge=1)
     parent_id: uuid.UUID | None = None
     is_content: bool = True
 
@@ -128,6 +141,8 @@ async def create(source_id: uuid.UUID, body: ChapterIn, db: DbDep, _: UserDep):
             title=body.title,
             page_start=body.page_start,
             page_end=body.page_end,
+            t_start_ms=body.t_start_ms,
+            t_end_ms=body.t_end_ms,
             parent_id=body.parent_id,
             is_content=body.is_content,
         )
@@ -140,6 +155,8 @@ class ChapterPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=500)
     page_start: int | None = Field(default=None, ge=1)
     page_end: int | None = Field(default=None, ge=1)
+    t_start_ms: int | None = Field(default=None, ge=0)
+    t_end_ms: int | None = Field(default=None, ge=1)
     is_content: bool | None = None
 
 
@@ -226,7 +243,7 @@ async def summarize(chapter_id: uuid.UUID, body: SummarizeIn, db: DbDep, _: User
         raise HTTPException(status.HTTP_409_CONFLICT, "ya se está generando ese resumen")
     est = await sums.estimate(db, ch, body.level)
     if est["tokens"] == 0:
-        raise HTTPException(status.HTTP_409_CONFLICT, "el capítulo no tiene texto en esas páginas")
+        raise HTTPException(status.HTTP_409_CONFLICT, "no hay texto en ese tramo del material")
     if est["too_long"]:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

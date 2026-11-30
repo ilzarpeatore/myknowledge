@@ -129,7 +129,7 @@ export default function SourcePage() {
       <nav className="toc" aria-label="En esta página">
         {v && (v.mime === "application/pdf" || readableInApp(v.mime)) && <a href="#leer">Leer</a>}
         <a href="#subrayados">Subrayados</a>
-        {s.status === "ready" && !["video", "audio"].includes(s.kind) && <a href="#capitulos">Capítulos</a>}
+        {s.status === "ready" && <a href="#capitulos">{["video", "audio"].includes(s.kind) ? "Partes" : "Capítulos"}</a>}
         <a href="#trata">De qué trata</a><a href="#aporta">Qué aporta</a><a href="#relacionado">Relacionado</a><a href="#gestion">Gestión</a>
       </nav>
       {v && !v.stored && (
@@ -179,9 +179,15 @@ export default function SourcePage() {
         </>
       )}
 
-      {s.status === "ready" && !["video", "audio"].includes(s.kind) && (
+      {s.status === "ready" && (
         <>
-          <h2 id="capitulos">Capítulos</h2>
+          <h2 id="capitulos">{["video", "audio"].includes(s.kind) ? "Partes de la clase" : "Capítulos"}</h2>
+          {["video", "audio"].includes(s.kind) && (
+            <p className="muted" style={{ marginTop: 0 }}>
+              Una clase grabada no tiene páginas, así que sus partes salen de su
+              transcripción: cada una con su minuto, y cada una con su resumen.
+            </p>
+          )}
           <Chapters sourceId={s.id} />
         </>
       )}

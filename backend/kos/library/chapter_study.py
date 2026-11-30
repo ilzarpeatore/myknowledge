@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kos.knowledge import service as ks
 from kos.library import chapter_summaries as sums
+from kos.library import chapters as chs
 from kos.models import (
     ChapterProgress,
     Claim,
@@ -54,7 +55,7 @@ async def set_progress(db: AsyncSession, ch: SourceChapter, status: str | None) 
 
 
 async def concepts_of(db: AsyncSession, ch: SourceChapter) -> list[dict[str, Any]]:
-    """Concepts with claims cited from the chapter's pages, most cited first."""
+    """Concepts with claims cited from the chapter's stretch, most cited first."""
     n = func.count(func.distinct(Claim.id)).label("n")
     rows = (
         await db.execute(
@@ -64,9 +65,7 @@ async def concepts_of(db: AsyncSession, ch: SourceChapter) -> list[dict[str, Any
             .join(Evidence, Evidence.claim_id == Claim.id)
             .join(SourceSegment, SourceSegment.id == Evidence.segment_id)
             .where(
-                SourceSegment.source_version_id == ch.source_version_id,
-                SourceSegment.loc_page_start >= ch.page_start,
-                SourceSegment.loc_page_start <= ch.page_end,
+                *chs.covers(ch),
                 Entity.status.in_(ks.LIVE),
                 Claim.review_status != "rejected",
             )

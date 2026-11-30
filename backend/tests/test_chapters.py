@@ -10,9 +10,10 @@ from kos.ai import providers
 from kos.ai.providers import ProviderResult, Usage
 from kos.library import chapter_index as ci
 from kos.library import chapter_summaries as cs
+from kos.library import chapter_timeline as ct
 from kos.library import chapters as chs
 from kos.mcp_server import tokens
-from kos.models import ChapterSummary, SourceChapter
+from kos.models import ChapterSummary, SourceChapter, SourceSegment, SourceVersion
 from tests.pdfgen import make_pdf
 
 from .test_ingestion import upload
@@ -487,3 +488,157 @@ async def test_concepts_cards_and_questions_stay_within_the_chapter(
     ctx, _ = await aq.build_context(db, q)
     texts = " ".join(f["text"] for f in ctx.fragments.values())
     assert "organo vivo" in texts and "columna vertebral" not in texts
+
+
+# ---- a recorded class: chapters by time, not by page ---------------------------------
+
+
+def _stamp(secs: int) -> str:
+    return f"00:{secs // 60:02d}:{secs % 60:02d}.000"
+
+
+def _cue(n: int, text: str) -> str:
+    """One 20-second cue, so 60 of them make a 20-minute class."""
+    return f"{_stamp(n * 20)} --> {_stamp(n * 20 + 19)}\n{text}\n"
+
+
+# A real class is dense: the EXOS recordings run at roughly 275 tokens a minute, which
+# is what decides how many fragments its transcript is cut into. Each cue says
+# something different, so every fragment has its own opening words.
+def _said(n: int) -> str:
+    return (
+        f"Punto {n}: la fuerza aplicada contra el suelo decide la velocidad de salida, "
+        "y por eso la posición del tronco importa tanto en los primeros apoyos. "
+        "Si el atleta se incorpora antes de tiempo pierde el ángulo de empuje "
+        f"y la zancada {n} se acorta sin que él lo note."
+    )
+
+
+CLASS_VTT = "WEBVTT\n\n" + "\n".join(_cue(n, _said(n)) for n in range(60))
+SHORT_VTT = "WEBVTT\n\n" + "\n".join(_cue(n, _said(n)) for n in range(9))  # 3 minutes
+DURATION_MS = 59 * 20_000 + 19_000  # the last cue ends at 19:59
+
+
+async def fragments_of(db, source_id):
+    v = await db.scalar(
+        select(SourceVersion)
+        .where(SourceVersion.source_id == uuid.UUID(source_id))
+        .order_by(SourceVersion.created_at.desc())
+        .limit(1)
+    )
+    return list(
+        (
+            await db.scalars(
+                select(SourceSegment)
+                .where(SourceSegment.source_version_id == v.id)
+                .order_by(SourceSegment.ordinal)
+            )
+        ).all()
+    )
+
+
+class TimelinePicker:
+    """Picks the 1st, 3rd and 5th fragment of the transcript as the start of a part,
+    plus an unknown id and one going back, which must both be ignored."""
+
+    def __init__(self, picks=(0, 2, 4)):
+        self.calls = []
+        self.picks = picks
+        self.chosen: list[str] = []
+
+    async def complete_structured(self, **kw):
+        self.calls.append(kw)
+        lines = docs_in(kw)["transcript"].splitlines()
+        refs = [line.split(" · ", 2)[0] for line in lines]
+        self.chosen = [refs[i] for i in self.picks if i < len(refs)]
+        out = [
+            ct.PickOut(fragment=self.chosen[0], level=1, title="Modelo técnico"),
+            ct.PickOut(fragment="f9999", level=1, title="inventado"),
+            ct.PickOut(fragment=self.chosen[1], level=1, title="Técnica de carrera"),
+            ct.PickOut(fragment=self.chosen[0], level=2, title="hacia atrás"),
+            ct.PickOut(fragment=self.chosen[2], level=1, title="Programación"),
+        ]
+        return ProviderResult(
+            parsed=ct.ChaptersOut(chapters=out),
+            stop_reason="end_turn",
+            model_served="claude-haiku-5-5",
+            usage=Usage(input_tokens=500, output_tokens=100),
+            request_id="req",
+        )
+
+
+def test_time_ranges_end_where_the_next_part_starts():
+    items = [
+        chs.Detected(level=1, title="A", t_start_ms=0),
+        chs.Detected(level=2, title="A.1", t_start_ms=60_000),
+        chs.Detected(level=1, title="B", t_start_ms=300_000),
+        chs.Detected(level=1, title="fuera", t_start_ms=9_000_000),  # past the end
+    ]
+    out = chs.with_time_ranges(items, 600_000)
+    assert [(i.title, i.t_start_ms, i.t_end_ms) for i in out] == [
+        ("A", 0, 300_000),
+        ("A.1", 60_000, 300_000),  # a point never outlives its part
+        ("B", 300_000, 600_000),  # the last one closes at the end of the recording
+    ]
+    assert all(i.page_start is None for i in out)
+
+
+@pytest.fixture
+def picker(monkeypatch):
+    m = TimelinePicker()
+    monkeypatch.setattr(providers, "get_provider", lambda: m)
+
+    async def yes(_db):
+        return True
+
+    monkeypatch.setattr(ci, "ai_available", yes)
+    return m
+
+
+async def test_a_class_is_divided_by_its_transcript(auth_client, db, picker):
+    src = await upload(auth_client, "PRUEBA clase.vtt", CLASS_VTT.encode())
+    await run_jobs()
+    listing = (await auth_client.get(f"/api/sources/{src['id']}/chapters")).json()
+    assert listing["timed"] is True and listing["can_detect"] is True
+    assert listing["duration_ms"] == DURATION_MS
+
+    segs = await fragments_of(db, src["id"])
+    assert len(segs) >= 5, "la transcripción da varios fragmentos"
+    starts = [segs[i].loc_t_start_ms for i in picker.picks]
+    got = [(c["title"], c["t_start_ms"], c["t_end_ms"]) for c in listing["items"]]
+    assert got == [
+        # the first part opens the recording even if the fragment starts later
+        ("Modelo técnico", 0, starts[1]),
+        ("Técnica de carrera", starts[1], starts[2]),
+        ("Programación", starts[2], DURATION_MS),
+    ]
+    assert {c["origin"] for c in listing["items"]} == {"timeline"}
+    # pages stay empty, and the stretch reads as a clock
+    assert all(c["page_start"] is None and c["pages"] is None for c in listing["items"])
+    assert listing["items"][0]["span"].startswith("0:00–")
+    # the AI got the transcript with a real minute per fragment, and no page
+    sent = docs_in(picker.calls[0])["transcript"]
+    assert sent.splitlines()[0].startswith("f1 · 0:00 · ")
+    assert "p. " not in sent
+
+
+async def test_a_part_of_a_class_only_sees_the_fragments_of_its_minutes(auth_client, db, picker):
+    """The stretch is what decides, exactly as a page range does for a book."""
+    src = await upload(auth_client, "PRUEBA clase2.vtt", CLASS_VTT.encode())
+    await run_jobs()
+    listing = (await auth_client.get(f"/api/sources/{src['id']}/chapters")).json()
+    first, second = listing["items"][0], listing["items"][1]
+    rows = [
+        await chs.segments_of(db, await db.get(SourceChapter, uuid.UUID(c["id"])))
+        for c in (first, second)
+    ]
+    assert all(rows), "cada parte tiene fragmentos"
+    # half-open: the fragment that opens the second part is not in the first
+    assert not ({s.id for s in rows[0]} & {s.id for s in rows[1]})
+    assert max(s.loc_t_start_ms for s in rows[0]) < second["t_start_ms"]
+    assert min(s.loc_t_start_ms for s in rows[1]) >= second["t_start_ms"]
+    # and a short recording is one lesson, not a list of parts
+    short = await upload(auth_client, "PRUEBA corta.vtt", SHORT_VTT.encode())
+    await run_jobs()
+    out = (await auth_client.get(f"/api/sources/{short['id']}/chapters")).json()
+    assert out["items"] == []

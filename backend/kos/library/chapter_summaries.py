@@ -21,9 +21,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kos.ai import service as ai
+from kos.ingestion.segment import time_at
 from kos.jobs.worker import JobContext, PermanentJobError, handler
 from kos.knowledge.extraction import locate_quote
 from kos.library import chapters as chs
+from kos.library.locate import clock
+from kos.library.locate import label as seg_label
 from kos.models import (
     AIModel,
     AIRun,
@@ -209,6 +212,10 @@ def _cite(
             {
                 "fragment_id": str(seg.id),
                 "page": seg.loc_page_start,
+                # a recording has no page: the quote is placed at the second it is said
+                "t_ms": (
+                    time_at(seg.loc_timeline, found[0]) if seg.loc_timeline else seg.loc_t_start_ms
+                ),
                 "quote": found[1],
                 "char_start": found[0],
             }
@@ -249,8 +256,15 @@ def validate(result: SummaryOut, frags: dict[str, SourceSegment]) -> dict[str, A
 
 
 def _pages(cites: list[dict[str, Any]]) -> str:
+    """Where the point comes from, as the copied Markdown reads it: pages for a
+    document, minutes for a recording."""
     pages = sorted({c["page"] for c in cites if c.get("page")})
-    return f" [p. {', '.join(map(str, pages))}]" if pages else " [sin cita]"
+    if pages:
+        return f" [p. {', '.join(map(str, pages))}]"
+    times = sorted({c["t_ms"] for c in cites if c.get("t_ms") is not None})
+    if times:
+        return f" [{', '.join(clock(t) for t in times)}]"
+    return " [sin cita]"
 
 
 def to_markdown(title: str, source_title: str, level: str, content: dict[str, Any]) -> str:
@@ -294,20 +308,34 @@ class Part:
         return sum(len(s.text) for s in self.segments)
 
 
-def _by_pages(segs: list[SourceSegment]) -> list[Part]:
+def _runs(segs: list[SourceSegment], timed: bool) -> list[Part]:
+    """The chapter cut into runs that fit: at a page break in a document, at a
+    fragment break in a recording (which has no pages to break at)."""
     parts: list[list[SourceSegment]] = []
     cur: list[SourceSegment] = []
     size = 0
     for s in segs:
-        new_page = not cur or s.loc_page_start != cur[-1].loc_page_start
-        if cur and size + len(s.text) > PART_CHARS and new_page:
+        edge = not cur or timed or s.loc_page_start != cur[-1].loc_page_start
+        if cur and size + len(s.text) > PART_CHARS and edge:
             parts.append(cur)
             cur, size = [], 0
         cur.append(s)
         size += len(s.text)
     if cur:
         parts.append(cur)
+    if timed:
+        return [
+            Part(f"{clock(p[0].loc_t_start_ms or 0)}–{clock(p[-1].loc_t_end_ms or 0)}", None, p)
+            for p in parts
+        ]
     return [Part(f"p. {p[0].loc_page_start}–{p[-1].loc_page_start}", None, p) for p in parts]
+
+
+def _part_span(part: Part) -> str:
+    first, last = part.segments[0], part.segments[-1]
+    if first.loc_t_start_ms is not None:
+        return f"{clock(first.loc_t_start_ms)}–{clock(last.loc_t_end_ms or first.loc_t_start_ms)}"
+    return f"páginas {first.loc_page_start}-{last.loc_page_start}"
 
 
 async def plan_parts(db: AsyncSession, ch: SourceChapter, segs: list[SourceSegment]) -> list[Part]:
@@ -320,11 +348,7 @@ async def plan_parts(db: AsyncSession, ch: SourceChapter, segs: list[SourceSegme
         taken: set[uuid.UUID] = set()
         parts: list[Part] = []
         for p in points:
-            mine = [
-                s
-                for s in segs
-                if s.id not in taken and p.page_start <= (s.loc_page_start or 0) <= p.page_end
-            ]
+            mine = [s for s in segs if s.id not in taken and chs.holds(p, s)]
             taken |= {s.id for s in mine}
             if mine:
                 parts.append(Part(p.title, p, mine))
@@ -334,7 +358,7 @@ async def plan_parts(db: AsyncSession, ch: SourceChapter, segs: list[SourceSegme
         parts.sort(key=lambda x: x.segments[0].ordinal)
         if all(x.chars <= PART_CHARS * 1.5 for x in parts):
             return parts
-    return _by_pages(segs)
+    return _runs(segs, chs.timed(ch))
 
 
 async def _call(ctx: JobContext, db: AsyncSession, **kw: Any) -> Any:
@@ -359,17 +383,14 @@ async def _summarize_part(
     words: int,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     frags = {f"f{i + 1}": s for i, s in enumerate(part.segments)}
-    docs = [
-        ai.Document(ref=r, label=f"p. {s.loc_page_start}" if s.loc_page_start else "", text=s.text)
-        for r, s in frags.items()
-    ]
-    first, last = part.segments[0].loc_page_start, part.segments[-1].loc_page_start
+    docs = [ai.Document(ref=r, label=seg_label(s), text=s.text) for r, s in frags.items()]
+    where = part.title or _part_span(part)
     result: SummaryOut = await _call(
         ctx,
         db,
         prompt_key="summarize_chapter",
         schema=SummaryOut,
-        instructions=f"Resume «{title}» (páginas {first}-{last}).",
+        instructions=f"Resume «{title}» ({where}).",
         documents=docs,
         variables={
             "chapter": title,
@@ -405,7 +426,14 @@ def _merge(parts: list[tuple[Part, dict[str, Any]]]) -> dict[str, Any]:
 def _row(
     ch: SourceChapter, source: str, level: str, content: dict, counts: dict, origin: str, run_id
 ) -> ChapterSummary:
-    content["chapter"] = {"title": ch.title, "page_start": ch.page_start, "page_end": ch.page_end}
+    content["chapter"] = {
+        "title": ch.title,
+        "page_start": ch.page_start,
+        "page_end": ch.page_end,
+        "t_start_ms": ch.t_start_ms,
+        "t_end_ms": ch.t_end_ms,
+        "span": chs.span(ch),
+    }
     return ChapterSummary(
         chapter_id=ch.id,
         level=level,
@@ -437,7 +465,7 @@ async def summarize(ctx: JobContext) -> dict[str, Any]:
         source = (await db.get(Source, version.source_id)).title
         segs = await chs.segments_of(db, ch)
         if not segs:
-            raise PermanentJobError("el capítulo no tiene texto en esas páginas")
+            raise PermanentJobError("no hay texto en ese tramo del material")
         if sum(len(s.text) for s in segs) > MAX_CHAPTER_CHARS:
             raise PermanentJobError("el capítulo es demasiado largo: divídelo en apartados")
         total_tokens = max(1, sum(s.token_count for s in segs))
